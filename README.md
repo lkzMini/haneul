@@ -1,3 +1,32 @@
+# Haneul
+
+Haneul is a **modified version of [Smooth](https://github.com/fursonek/smooth)**, a shell for Windows 11 by fursonek and
+contributors. It is based on Smooth v0.7.1 and has been changed since 29 December 2026.
+
+- Like Smooth it is free software under the [GNU General Public License 3.0](LICENSE), without any warranty. All copyright
+  notices of Smooth are kept. The parts of it under other licences keep those.
+- The authors of Smooth did not make, check or endorse Haneul. Please do not report its problems to them.
+
+What is different:
+
+- It has names of its own everywhere (`haneul.exe`, `%LOCALAPPDATA%\Haneul`, its entries in Windows), so it can be on the same
+  computer as Smooth and touches nothing that belongs to it. If Smooth is running, Haneul does not start, except with `--try`.
+- It never looks for updates and has no updater. A new version is built from the source.
+- [What it changes in Windows](docs/SYSTEM-CHANGES.md) is written down, and there are scripts that save and restore it.
+
+```powershell
+cargo build --release --locked -p smooth-shell
+target\release\haneul.exe --try     # beside the Windows taskbar: nothing is hidden, no keys are taken
+target\release\haneul.exe --quit
+```
+
+The crates keep their names (`smooth-core` and so on), which makes it easier to take over changes from Smooth.
+
+---
+
+*From here on this is the README of Smooth, unchanged. Its links, downloads and Discord are those of Smooth. Where it says
+`smooth`, the command here is `haneul`; what it says about updates does not apply.*
+
 <p align="center"><img src="docs/images/banner.webp" width="100%" alt="The bar over three wallpapers: its glass takes their colours while the pill shows music, a message and the volume"></p>
 <h1 align="center">Smooth</h1>
 <p align="center">A shell for Windows 11: a floating bar of glass islands, and one pill that grows into whatever you need.</p>

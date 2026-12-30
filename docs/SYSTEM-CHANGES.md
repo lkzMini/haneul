@@ -1,4 +1,7 @@
-# What Smooth changes in Windows
+# What Smooth and Haneul change in Windows
+
+Haneul is Smooth with other names and without the updater. Sections 1 to 5 describe Smooth and hold for Haneul as well, with the
+names of section 6. Section 7 is about `haneul --try`.
 
 Read from the source of Smooth v0.7.1 (commit `0b93af7`). Paths are relative to `crates/`; line numbers are those of that
 commit. Nothing here was observed by running the program.
@@ -91,20 +94,72 @@ undoes none of it, and it is changed back in the same place or in Windows Settin
 | Keyboard layout of a window | `platform/src/keyboard.rs:145-164` | **No** |
 | Removing apps, ejecting drives, ending programs, restarting Explorer, sleep, sign out, shut down | `platform/src/apps.rs:255-276`; `platform/src/drives.rs:110-126`; `platform/src/wins.rs:542-551`; `shell/src/acts.rs:762-773`; `platform/src/util.rs:655-725` | **No**, these are actions |
 
-## 6. Two things to know before Haneul is run
+## 6. Haneul beside Smooth
 
-- **Shared names.** Haneul built from this source uses the same data folder, `Run` value, installed folder and mutex as
-  Smooth. `SMOOTH_HOME` separates the data folder and the mutex, not the rest.
-- **Updates come from upstream.** Smooth asks GitHub for releases of `fursonek/smooth` 40 s after the start and every six
-  hours (`shell/src/app.rs:164`, `:3366`; `core/src/release.rs:7`; `general.updates`, on by default). It installs one only
-  when that is clicked, and that would replace a Haneul build with the original Smooth.
+| | Smooth | Haneul |
+|---|---|---|
+| Program | `smooth.exe` | `haneul.exe` |
+| Data folder | `%LOCALAPPDATA%\Smooth`, `SMOOTH_HOME` | `%LOCALAPPDATA%\Haneul`, `HANEUL_HOME` |
+| Installed copy | `%LOCALAPPDATA%\Programs\Smooth` | `%LOCALAPPDATA%\Programs\Haneul` |
+| Shortcut, `Run` value, `Uninstall` key | `Smooth` | `Haneul` |
+| Mutex, window classes, message, marks on the taskbar | `SmoothShell...`, `SmoothTasks`, `Smooth.Clear`, `Smooth.Tasks` | `HaneulShell...`, `HaneulTasks`, `Haneul.Clear`, `Haneul.Tasks` |
+| Status line for Claude Code | `--claude-statusline`, `settings.json.before-smooth` | `--haneul-statusline`, `settings.json.before-haneul` |
+
+- The names are in `crates/core/src/name.rs` and `crates/platform/src/names.rs`; a test checks that none is one of Smooth's.
+- Neither program sets an AppUserModelID. Windows makes one from the path of the program, so they differ by themselves.
+- If Smooth is running, Haneul says so and ends before it changes anything, except with `--try`. To find out it looks for the
+  window and the mutex of Smooth and touches neither. The other way round nobody checks: **do not start Smooth while Haneul is
+  running without `--try`**, as both would hide the same taskbar.
+- The updater is gone: `smooth.new.exe`, `smooth.old.exe`, `--handover`, `update.json`, `general.updates` and the request to
+  GitHub do not exist in Haneul.
+- `statusLine` of Claude Code is one single setting. If both programs are connected, the later one runs the line of the
+  earlier one as well. Disconnect them in the opposite order.
+
+## 7. What `haneul --try` does
+
+Read from the source, from start to exit; not observed. This is with the settings of a first start.
+
+**Not at all:** no taskbar is hidden or marked, no second `Shell_TrayWnd`, no reserved strip, no keyboard hook or hotkey, no
+moved banners or brightness window, no guard process, no autostart, nothing under `HKCU` written by Haneul itself.
+
+**Writes**, all in `%LOCALAPPDATA%\Haneul`:
+
+| File | When |
+|---|---|
+| the folder itself | at the start |
+| `screen.json` | about a minute after the start and at the end: which program was in front, and for how long |
+| `stash.json`, `stash\` | when you copy something, in any program: texts, links, files and pictures, sealed with the key of your Windows account. What password managers mark as secret, and what looks like a key or token, is left out. *Settings > Privacy > Remember what I copy* switches it off |
+| `config.toml` | when the welcome panel is closed or a setting is changed |
+| `habits.json`, `todos.json`, `events.json`, `timer.json` | when you start something from search, add a task or an event, or start a timer |
+| `crash.txt` | if it crashes |
+
+**Asks Windows for**
+
+- access to your notifications, at the start (`platform/src/notify.rs`). Windows may show a question or answer by itself. The
+  answer is Windows' to keep and stays after Haneul has ended: *Settings > Privacy & security > Notifications*;
+- the location or the radios only after a click: "Use my location", or a Wi-Fi, Bluetooth or flight mode button. Opening the
+  Wi-Fi list can make Windows ask for the location too, as it counts the networks around you as one.
+
+**Reads:** open windows and their titles, the notifications Windows keeps, installed apps, pinned and recent items, the wallpaper,
+what is playing, battery, network and sound state, and the limits that Claude, Codex and T3 Code left on this computer. While music
+plays it also listens to the sound that goes *out*, for the wave in the pill. It does not listen to the microphone.
+
+**Sends:** nothing. Weather, calendars, GitHub activity, lyrics and asking Claude Code or Codex for limits are off until you switch
+them on, and a web search opens in your browser. The request for new versions is gone.
+
+**The buttons are real.** Volume, power mode, dark mode, night light, "Start with Windows", "Install" and the rest do the same as
+without `--try`.
+
+**At the end** (`haneul --quit`, or *Quit* under *Settings > About*) it saves the files above and goes. Nothing has to be given
+back. The data folder stays.
 
 # Snapshot and restore
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\snapshot.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\restore.ps1            # shows, changes nothing
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\restore.ps1 -Apply     # puts it back
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\restore.ps1 -Apply     # puts Smooth and Haneul back
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\restore.ps1 -Apply -IncludeWindowsSettings
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\test-roundtrip.ps1     # scratch key only
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\test-files.ps1         # temporary folder only
 ```
@@ -112,8 +167,21 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\test-files.ps1  
 `restore.ps1` takes the newest snapshot, or the one given with `-Snapshot <folder>`. The scripts need only the folder
 `scripts` and the snapshot, no administrator rights, and neither Smooth nor Haneul. Keep a copy of both elsewhere.
 
+**What `-Apply` puts back**
+
+| Always | Only with `-IncludeWindowsSettings` |
+|---|---|
+| Startup entries, `Uninstall` keys, data folders, installed copies and shortcuts of Smooth and Haneul; their own privacy entries; `statusLine` of Claude Code; the live state of the taskbar | Theme, dark mode, wallpaper, accent colour, `Custom.theme`, night light, power plan and mode, the record Explorer keeps of the taskbar (`StuckRects3`), and the main privacy switches |
+
+A dry run shows both groups apart. What the scripts cannot tell for sure counts as a setting of Windows and is left alone.
+
 - Values are kept raw, as type number and bytes, and absent items are noted as absent.
-- `-Apply` first saves the present state as a further snapshot, so a restore can be undone as well.
+- `-Apply` first saves the present state as a further snapshot, so a restore can be undone as well. If that
+  cannot be saved, nothing is changed.
+- A file is written beside the old one, flushed to the disk and then swapped in. Whenever this is cut short, the old file or the
+  new one is there, never a part.
+- A deleted file comes back read-only or hidden if it was. One that is still there keeps the attributes it has. Snapshots from
+  before this was added do not know the attributes.
 - Files and folders that were absent go to the recycle bin. Everything else is compared, changed and compared again.
 - Both refuse to work on real items while `smooth` or `haneul` is running.
 - The list of items is `Get-RealScopes` in `scripts/lib/state.ps1`; a snapshot carries its own copy of it.
@@ -123,13 +191,12 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\test-files.ps1  
 - Windows changes some of these by itself: the wallpaper values with a slideshow, night light with a schedule, the
   taskbar keys when a screen is added. A later dry run shows that as a difference although Smooth did nothing. Read the
   dry run before using `-Apply`.
-- `-Apply` goes back to the snapshot for *every* item, also for what you changed yourself since then, such as a new
-  wallpaper or your notes in `%LOCALAPPDATA%\Smooth`.
+- `-Apply` also goes back for the notes and lists in the data folders of Smooth and Haneul. What it replaces is in the snapshot it
+  took before. With `-IncludeWindowsSettings` it undoes your own changes too, such as a new wallpaper.
 - Taskbar, wallpaper and night light values are read by Windows when you sign in. Night light may ignore an older record;
   then its switch in Settings does it.
-- File attributes such as read-only or hidden are not saved. A file that is still there keeps its own; one that was
-  deleted comes back without.
 - If `settings.json` of Claude Code was deleted, only its `statusLine` comes back, not the rest of the file.
-- Putting back the live taskbar, power plan and power mode has not been tested: that would change real settings.
+- **Not tested:** putting back the live taskbar (`taskbar.windows`, `taskbar.state`), the power plan and the power mode. That would
+  change real settings. If the taskbar does not come back, restart Explorer in the Task Manager.
 - Traces Windows keeps of every program that runs (Prefetch, UserAssist, tray icon settings) are not covered.
 - `snapshots/` is private and not in git: it holds copies of the wallpaper and of Smooth's data.
