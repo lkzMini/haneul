@@ -45,8 +45,23 @@ fn tile(k: f32) -> f32 {
 }
 /// How long a list goes on after a finger has pushed it, in seconds: by then it has lost two thirds of its speed.
 const PUSHED: f32 = 0.3;
-/// How wide the edge is that a list can be dragged by.
-const GRIP: f32 = 8.0;
+/// How wide the strip beside a list is that its mark has to itself, and that the list can be dragged by.
+const GUTTER: f32 = 14.0;
+/// How strong the mark is while nobody scrolls.
+const FAINT: f32 = 0.55;
+
+/// The strip beside a list on a page `w` wide, on the side where lines end. Never on the list itself.
+fn gutter(area: Rect, w: f32, rtl: bool) -> Rect {
+    let g = if rtl { area.x } else { w - area.right() }.clamp(0.0, GUTTER);
+    rect(if rtl { area.x - g } else { area.right() }, area.y, g, area.h)
+}
+/// The mark in the middle of that strip: thin, and wider under the pointer.
+pub fn mark(area: Rect, w: f32, rtl: bool, (total, scroll): (f32, f32), held: bool) -> Rect {
+    let (g, limit) = (gutter(area, w, rtl), (total - area.h).max(0.0));
+    let h = (area.h * area.h / total.max(1.0)).max(24.0).min(area.h);
+    let wide = if held { 7.0 } else { 3.0 };
+    rect(g.cx() - wide / 2.0, area.y + (area.h - h) * scroll / limit.max(1.0), wide, h)
+}
 
 pub fn px(r: Rect, k: f32) -> Rect {
     let (x, y) = ((r.x * k).round(), (r.y * k).round());
@@ -90,6 +105,7 @@ impl Drop for DragIcon {
 
 /// The scrolled part. It is painted in strips, and only the ones near the view exist.
 struct Body {
+    /// Holds the list, which is cut off at its edges, and the mark beside it.
     clip: ContainerVisual,
     scroller: ContainerVisual,
     strips: BTreeMap<i32, Layer>,
@@ -104,6 +120,8 @@ struct Body {
     /// The pointer is at it, so it stays in sight and can be dragged.
     held: bool,
     area: Rect,
+    /// How wide the page is.
+    room: f32,
     total: f32,
     scroll: f32,
     /// What was brought into the middle last.
@@ -127,21 +145,23 @@ fn hover(cx: &Cx, area: (f32, f32)) -> Result<Frame> {
 }
 
 impl Body {
-    fn new(cx: &Cx, host: &ContainerVisual, area: Rect, total: f32, day: Option<Date>) -> Result<Body> {
+    fn new(cx: &Cx, host: &ContainerVisual, area: Rect, room: f32, total: f32, day: Option<Date>) -> Result<Body> {
         let c = &cx.gfx.compositor;
         let k = cx.scale;
         let a = px(area, k);
         let clip = c.CreateContainerVisual()?;
         clip.SetOffset(Vector3 { X: a.x, Y: a.y, Z: 0.0 })?;
-        clip.SetSize(Vector2 { X: a.w, Y: a.h })?;
-        clip.SetClip(&c.CreateInsetClip()?)?;
+        let window = c.CreateContainerVisual()?;
+        window.SetSize(Vector2 { X: a.w, Y: a.h })?;
+        window.SetClip(&c.CreateInsetClip()?)?;
+        clip.Children()?.InsertAtTop(&window)?;
         let scroller = c.CreateContainerVisual()?;
-        clip.Children()?.InsertAtTop(&scroller)?;
+        window.Children()?.InsertAtTop(&scroller)?;
         let hover = hover(cx, (a.w, total * k))?;
         scroller.Children()?.InsertAtTop(&hover.visual)?;
         let thumb = c.CreateSpriteVisual()?;
         thumb.SetBrush(&c.CreateColorBrushWithColor(smooth_compose::glass::ui_color(cx.st.pal.faint))?)?;
-        thumb.SetOpacity(0.0)?;
+        thumb.SetOpacity(if total > area.h { FAINT } else { 0.0 })?;
         clip.Children()?.InsertAtTop(&thumb)?;
         host.Children()?.InsertAtTop(&clip)?;
         Ok(Body {
@@ -156,6 +176,7 @@ impl Body {
             thumb,
             held: false,
             area,
+            room,
             total,
             scroll: 0.0,
             centre: None,
@@ -327,18 +348,15 @@ impl Body {
     fn limit(&self) -> f32 {
         (self.total - self.area.h).max(0.0)
     }
-    /// Put the mark on the edge where lines end, as far down as the scrolling has got to.
+    /// Put the mark beside the list, as far down as the scrolling has got to.
     fn mark(&self, k: f32, spring: Option<Spring>) -> Result<()> {
-        let (y, h) = self.marked();
-        let w = if self.held { 6.0 } else { 3.0 };
-        self.thumb.SetSize(Vector2 { X: (w * k).round(), Y: h * k })?;
-        let x = if self.rtl { 1.0 } else { self.area.w - w - 1.0 };
-        glide(&self.thumb, (x * k).round(), y * k, spring)
+        let r = self.marked();
+        self.thumb.SetSize(Vector2 { X: (r.w * k).round(), Y: r.h * k })?;
+        glide(&self.thumb, ((r.x - self.area.x) * k).round(), (r.y - self.area.y) * k, spring)
     }
-    /// Where the mark is, and how long.
-    fn marked(&self) -> (f32, f32) {
-        let h = (self.area.h * self.area.h / self.total.max(1.0)).max(24.0);
-        ((self.area.h - h) * self.scroll / self.limit().max(1.0), h)
+    /// Where the mark is on the page.
+    fn marked(&self) -> Rect {
+        mark(self.area, self.room, self.rtl, (self.total, self.scroll), self.held)
     }
     fn go(&mut self, cx: &Cx, w: &What, to: f32, spring: Option<Spring>) -> Result<()> {
         let to = to.clamp(0.0, self.limit());
@@ -382,7 +400,7 @@ impl Body {
             return Ok(());
         }
         let a = cx.gfx.compositor.CreateScalarKeyFrameAnimation()?;
-        for (t, v) in [(0.1, 1.0), (0.6, 1.0), (1.0, 0.0)] {
+        for (t, v) in [(0.1, 1.0), (0.6, 1.0), (1.0, FAINT)] {
             a.InsertKeyFrame(t, v)?;
         }
         a.SetDuration(smooth_compose::glass::span(Duration::from_millis(900)))?;
@@ -539,10 +557,11 @@ impl Page {
             }
             return Ok(None);
         };
+        let wide = self.size.w / cx.scale;
         let mut b = match was {
-            Some(b) if !swap && b.area == area && b.total == total && b.day == day => b,
+            Some(b) if !swap && b.area == area && b.room == wide && b.total == total && b.day == day => b,
             was => {
-                let mut b = Body::new(cx, &self.root, area, total, day)?;
+                let mut b = Body::new(cx, &self.root, area, wide, total, day)?;
                 if swap {
                     b.scroll = 0.0;
                     fade(&b.clip, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
@@ -1118,21 +1137,22 @@ impl Page {
     /// The edge a list is dragged by, if that is where the point is: how far down the mark it is held.
     pub fn edge(&self, x: f32, y: f32) -> Option<f32> {
         let b = self.body.as_ref().filter(|b| b.limit() > 0.0)?;
-        let ((top, h), down) = (b.marked(), y - b.area.y);
-        let on = rect(if b.rtl { b.area.x } else { b.area.right() - GRIP }, b.area.y, GRIP, b.area.h).contains(x, y);
-        on.then(|| if (top..=top + h).contains(&down) { down - top } else { h / 2.0 })
+        let m = b.marked();
+        let on = gutter(b.area, b.room, b.rtl).contains(x, y);
+        on.then(|| if (m.y..=m.bottom()).contains(&y) { y - m.y } else { m.h / 2.0 })
     }
     /// The pointer has come to that edge, or left it.
     pub fn hold(&mut self, cx: &Cx, on: bool) -> Result<()> {
         let Some(b) = &mut self.body else { return Ok(()) };
         b.held = on;
         b.mark(cx.scale, None)?;
-        fade(&b.thumb, None, on as u8 as f32, cx.motion.content_in(), Duration::ZERO)
+        let rest = if b.limit() > 0.0 { FAINT } else { 0.0 };
+        fade(&b.thumb, None, if on { 1.0 } else { rest }, cx.motion.content_in(), Duration::ZERO)
     }
     /// Scroll until the mark is at `top`.
     pub fn drag(&mut self, cx: &Cx, w: &What, top: f32) -> Result<()> {
         let Some(b) = &mut self.body else { return Ok(()) };
-        let room = (b.area.h - b.marked().1).max(1.0);
+        let room = (b.area.h - b.marked().h).max(1.0);
         b.go(cx, w, (top - b.area.y) / room * b.limit(), None)
     }
 
@@ -1331,6 +1351,26 @@ mod tests {
         assert!(!hover_neighbors(a, c));
         assert!(!hover_neighbors(a, b.offset(0.0, 2.0)));
         assert!(!hover_neighbors(a, rect(b.x, b.y, a.w + 2.0, b.h)));
+    }
+    #[test]
+    fn the_mark_of_a_list_never_lies_on_it() {
+        // Wide paddings, narrow ones and none, in both directions.
+        for pad in [0.0, 7.0, 12.0, 18.0, 26.0] {
+            for rtl in [false, true] {
+                let (area, w) = (rect(pad, 20.0, 300.0, 200.0), 300.0 + 2.0 * pad);
+                let strip = gutter(area, w, rtl);
+                assert!(!area.contains(strip.cx() + if rtl { -0.1 } else { 0.1 }, 100.0));
+                assert!(if rtl { strip.right() <= area.x && strip.x >= 0.0 } else { strip.x >= area.right() && strip.right() <= w });
+                for (held, clear) in [(false, 4.5), (true, 2.5)] {
+                    let m = mark(area, w, rtl, (1000.0, 800.0), held);
+                    assert_eq!(m.bottom(), area.bottom(), "at the end of the list");
+                    if pad >= 12.0 {
+                        assert!(m.x - strip.x >= clear && strip.right() - m.right() >= clear, "{pad} {rtl}");
+                    }
+                }
+            }
+        }
+        assert_eq!(mark(rect(0.0, 0.0, 100.0, 10.0), 120.0, false, (90.0, 0.0), false).h, 10.0, "not longer than a low list");
     }
     #[test]
     fn strips_meet_without_sharing_a_pixel() {

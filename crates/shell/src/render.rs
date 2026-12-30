@@ -864,6 +864,10 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
             });
             p.unclip();
         }
+        for (r, h, scroll) in out.body.map(|b| (b.0, b.1, scroll)).into_iter().chain(out.day.map(|d| (d.0, d.1, 0.0))).filter(|b| b.1 > b.0.h) {
+            let m = crate::surface::mark(r, p.size.0, st.rtl, (h, scroll.min(h - r.h).max(0.0)), false);
+            p.fill(m, 0.0, st.pal.faint.alpha(0.55));
+        }
         if let Some((r, h)) = out.day {
             p.clip(r);
             p.inner(rect(r.x, r.y, r.w, h), |p| views::day(&mut Ui::new(p, st, ctx)));

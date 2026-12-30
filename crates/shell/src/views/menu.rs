@@ -444,7 +444,12 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
     let mut a = ui.p.area().inset(7.0, 7.0);
     let mut items = items(ui.st, ui.ctx, m);
     if scrolls(m) {
-        ui.out.body = Some((a, height(&items, ROW)));
+        let all = height(&items, ROW);
+        if all > a.h {
+            // Room for the mark beside the list.
+            a.cut_right(6.0);
+        }
+        ui.out.body = Some((a, all));
         return;
     }
     let (n, w) = (items.len().div_ceil(columns(m)), a.w / columns(m) as f32);
