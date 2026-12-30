@@ -27,7 +27,8 @@ Found with `git grep -i smooth` after the names were changed. Each group was kep
 | `smooth-core`, `smooth-platform` and the other crates | everywhere | Internal, left alone for easier merges |
 | `Smooth` in the translations | `crates/core/src/lang` | Exchanged for Haneul when it is built (`rename` in `name.rs`), so the 40 files stay as they are |
 | Comments, names in tests, temporary files of tests, `SmoothFirst` in `keys.rs` | `crates` | Never seen by Windows or by you |
-| `README.md` below the line, `CHANGELOG.md`, `CONTRIBUTING.md`, `docs/DESIGN.md`, `film/` | | Texts of the original |
+| `docs/SMOOTH.md`, `CHANGELOG.md`, `docs/DESIGN.md`, `film/` | | Texts of the original |
+| Credits and origin | `README.md`, `CONTRIBUTING.md`, `CHANGELOG-HANEUL.md` | To say where Haneul comes from |
 | `.github/` | | The workflows of the original. They expect `smooth.exe`, so they would fail here. They only run on GitHub |
 | Smooth's locations | `scripts/`, `docs/SYSTEM-CHANGES.md` | Snapshot and restore keep covering Smooth |
 | `Shell_TrayWnd`, `TaskbandHWND`, `TaskbarCreated` and the like | `crates/platform` | Not Smooth's: Windows requires these names |
