@@ -41,7 +41,8 @@ By default (`replace_taskbar: true`, `core/src/config.rs:1094`) this happens at 
 | Explorer's taskbar names a window of Smooth as its task list (`TaskbandHWND`, `Smooth.Tasks`) | `platform/src/tray.rs:528-591` | Yes, `:583-591` | Yes, as part of `taskbar.windows` |
 | A second `Shell_TrayWnd` receives the tray icons; all programs are asked to register theirs again | `platform/src/tray.rs:794-851` | Yes, the window goes. Programs that do not react may lack their icon until they start again | No, not a stored state |
 | A strip along the screen edge is reserved (app bar) | `platform/src/taskbar.rs:409-446` | Yes. Windows also drops it when the process ends | No, not a stored state |
-| Keyboard hook: Win, Alt+Tab, Win+V, Win+S, volume keys | `platform/src/keys.rs:590-623`; `shell/src/app.rs:2245-2268` | Yes. It ends with the process | No, not a stored state |
+| Keyboard hook: Win, Ctrl+Win, Alt+Tab, Win+V, Win+S, volume keys | `platform/src/keys.rs` (`start`, `stop`); `shell/src/app.rs` (`take_keys`) | Yes. It ends with the process | No, not a stored state |
+| Mouse hook, only while Ctrl and Win are both down (Haneul). It sees that a button or the wheel was used, and keeps nothing | `platform/src/keys.rs` (`watch_mouse`) | Yes. It ends when a key is let go, and with the process | No, not a stored state |
 | The brightness window of Windows is made transparent, the volume bubble is hidden | `platform/src/indicator.rs:68-91`; `platform/src/wins.rs:813-821` | Yes, `indicator.rs:81-91` | No, not a stored state |
 | Notification banners are moved below the screen, only with "only ours" (off by default) | `platform/src/wins.rs:839-884`; `core/src/config.rs:1399` | Yes. Windows places each new banner itself | No, not a stored state |
 

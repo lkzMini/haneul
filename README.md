@@ -11,6 +11,7 @@ What is different:
 
 - It has names of its own everywhere (`haneul.exe`, `%LOCALAPPDATA%\Haneul`, its entries in Windows), so it can be on the same
   computer as Smooth and touches nothing that belongs to it. If Smooth is running, Haneul does not start, except with `--try`.
+- Ctrl+Win opens the Start menu of Windows, while Win alone opens the one of Haneul (Settings > Shortcuts).
 - It never looks for updates and has no updater. A new version is built from the source.
 - [What it changes in Windows](docs/SYSTEM-CHANGES.md) is written down, and there are scripts that save and restore it.
 
