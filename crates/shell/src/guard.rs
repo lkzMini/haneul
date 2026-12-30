@@ -1,10 +1,9 @@
 //! A second, tiny process that waits for the first one to end. However that happens, the
 //! Windows taskbar comes back.
-use smooth_platform::{taskbar, util};
+use smooth_platform::{names, taskbar};
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::time::{Duration, Instant};
-use windows::core::HSTRING;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Threading::*;
 
@@ -12,7 +11,7 @@ use windows::Win32::System::Threading::*;
 pub const PANIC: u32 = 101;
 
 /// Tells a copy that is started after a crash how many there were in a row.
-const CRASHES: &str = "SMOOTH_CRASHES";
+const CRASHES: &str = names::CRASHES;
 
 fn spawn(how: &str, pid: u32, crashes: u32) {
     if let Ok(exe) = std::env::current_exe() {
@@ -45,7 +44,10 @@ fn again(code: u32, lived: Duration, before: u32) -> Option<u32> {
 
 /// Everything we have changed about Explorer.
 pub fn give_back() {
-    smooth_platform::indicator::restore();
+    // While Smooth is running, what it hides is its own business. The taskbar has notes that say whose it is.
+    if !names::smooth_runs() {
+        smooth_platform::indicator::restore();
+    }
     let rooms = taskbar::hidden().then(taskbar::Rooms::now);
     taskbar::restore();
     if let Some(rooms) = rooms {
@@ -97,18 +99,13 @@ pub fn watch(pid: u32) {
     }
 }
 
-/// Each data folder has its own instance.
-fn name() -> HSTRING {
-    let id = util::data_dir().to_string_lossy().to_lowercase().bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
-    HSTRING::from(format!("Local\\SmoothShell-{id:016x}"))
-}
 fn running() -> bool {
-    unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &name()).map(|m| CloseHandle(m)).is_ok() }
+    unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &names::mutex()).map(|m| CloseHandle(m)).is_ok() }
 }
 /// `true` when this is the only instance using this data folder.
 pub fn alone() -> bool {
     unsafe {
-        let Ok(m) = CreateMutexW(None, false, &name()) else { return false };
+        let Ok(m) = CreateMutexW(None, false, &names::mutex()) else { return false };
         // Kept open until the process ends, but not if it belongs to somebody else: it would outlive them.
         let ours = GetLastError() != ERROR_ALREADY_EXISTS;
         if !ours {

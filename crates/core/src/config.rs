@@ -427,8 +427,6 @@ pub struct General {
     /// Another one, whose days stand below those of the month.
     pub second_calendar: Calendar,
     pub welcomed: bool,
-    /// Ask GitHub for new versions.
-    pub updates: bool,
 }
 
 /// Alt+Tab, unless it is left to Windows.
@@ -1102,7 +1100,6 @@ impl Default for General {
             calendar: Calendar::Gregorian,
             second_calendar: Calendar::Off,
             welcomed: false,
-            updates: true,
         }
     }
 }

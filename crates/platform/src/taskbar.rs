@@ -168,7 +168,7 @@ pub fn finish(time: Duration) -> bool {
 
 /// Kept on a taskbar that was made clear, so whoever puts it back knows, also another process. The value says what
 /// it was like.
-const CLEAR: PCWSTR = w!("Smooth.Clear");
+const CLEAR: PCWSTR = crate::names::CLEAR;
 const WAS_PLAIN: isize = 1;
 const WAS_LAYERED: isize = 2;
 

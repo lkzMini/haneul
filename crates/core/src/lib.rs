@@ -46,5 +46,5 @@ pub mod wheel;
 
 pub use smooth_shapes::{color, geom, rect, Rect};
 
-/// The one place the product name lives.
-pub const APP: &str = "Smooth";
+mod name;
+pub use name::{rename, APP, ORIGIN, ORIGIN_URL};

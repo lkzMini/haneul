@@ -113,11 +113,6 @@ pub enum Msg {
     Limits(Vec<Plan>, Found),
     /// One of the programs has answered, or a file with limits was written.
     MoreLimits,
-    Release(crate::update::Answer),
-    /// How much of the new version is here, 0–1.
-    Fetched(f32),
-    /// It is in place, or what went wrong.
-    Updated(Result<(), String>),
     /// The agents of a program, if they could be read, and the files that tell about them where they are not always the same.
     Agents(Maker, Option<Vec<Agent>>, Vec<PathBuf>),
     /// The desktop picture of every screen, the accent colour of the main one, and blurred pictures for the glass.

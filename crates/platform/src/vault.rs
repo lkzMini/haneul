@@ -6,11 +6,11 @@ use windows::Win32::Foundation::{LocalFree, HLOCAL};
 use windows::Win32::Security::Cryptography::*;
 
 /// In front of everything sealed. Whatever comes without it is read as it is.
-const MARK: &[u8] = b"Smooth sealed 1\n";
+const MARK: &[u8] = crate::names::SEALED;
 
 /// Not in a folder somebody chose: that may be on a stick, and another computer does not have the key.
 pub fn seal(plain: Vec<u8>) -> Vec<u8> {
-    let sealed = std::env::var_os("SMOOTH_HOME").is_none().then(|| crypt(&plain, true)).flatten();
+    let sealed = std::env::var_os(crate::names::HOME).is_none().then(|| crypt(&plain, true)).flatten();
     sealed.map_or(plain, |s| [MARK, &s].concat())
 }
 /// An error if it was sealed by another user, or on another computer.

@@ -1,0 +1,12 @@
+//! What this fork is called, and what it comes from. Also read by `build.rs`, for the names in the translations.
+
+/// The one place the product name lives. What Windows gets to see is in `names.rs` of the platform crate.
+pub const APP: &str = "Haneul";
+/// The program this one is a modified version of.
+pub const ORIGIN: &str = "Smooth";
+pub const ORIGIN_URL: &str = "https://github.com/fursonek/smooth";
+
+/// The translations are those of Smooth and stay as they are in the files. Korean words change with the sound a name ends in.
+pub fn rename(text: &str) -> String {
+    text.replace("Smooth가", "Haneul이").replace("Smooth를", "Haneul을").replace(ORIGIN, APP)
+}

@@ -774,6 +774,7 @@ mod tests {
             let c = l.texts();
             let mut lines = HashSet::new();
             let file = std::fs::read_to_string(format!("{}/src/lang/{}.txt", env!("CARGO_MANIFEST_DIR"), l.code)).unwrap();
+            let file = crate::rename(&file);
             for line in file.lines().filter(|l| !l.starts_with('@')) {
                 let (key, value) = line.split_once(" = ").expect("invalid translation entry");
                 assert!(lines.insert(key), "{}: duplicate key: {key}", l.code);
