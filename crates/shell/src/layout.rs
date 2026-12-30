@@ -46,9 +46,10 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         Island::Pill if edge.upright() => bar::pill_slot(st, sh),
         _ => edge.turn(bar::size(st, sh, ctx, i)).0,
     };
+    ctx.fewer = 0;
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { long(*ctx, *i) } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
-    items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
+    items.retain(|i| !matches!(i.kind, Island::Tray | Island::Clocks) || i.w > 0.0);
     // A panel that grows out of the pill brings it back while it is open.
     if (st.pill_away(ctx.monitor) && grown.is_none_or(|g| g.0 != Island::Pill)) || tells_beside(st, ctx.monitor) {
         items.retain(|i| i.kind != Island::Pill);
@@ -63,6 +64,14 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         ctx.apps = fit_apps(n, bar::SLOT, least, room);
         if ctx.apps >= n.min(4) && room >= least {
             break;
+        }
+        // The clocks of other zones become fewer before anything has to go.
+        if ctx.fewer + 1 < st.clocks.len() {
+            if let Some(i) = items.iter_mut().find(|i| i.kind == Island::Clocks) {
+                ctx.fewer += 1;
+                i.w = long(*ctx, Island::Clocks);
+                continue;
+            }
         }
         // Too tight: apps matter more than the widgets, and those furthest from the pill go first. What only is to be
         // clicked goes after all that is to be read.
@@ -159,7 +168,7 @@ pub fn anchored(what: &What, from: Rect, places: &[(Island, Rect)]) -> Rect {
 /// Islands that are switched on and find no room on a screen.
 pub fn no_room(st: &State, sh: &Shared, mut ctx: Ctx) -> Vec<Island> {
     let there = islands(st, sh, &mut ctx, None);
-    let empty = |i: Island| i == Island::Tray && st.cfg.bar.edge.turn(bar::size(st, sh, ctx, i)).0 == 0.0;
+    let empty = |i: Island| matches!(i, Island::Tray | Island::Clocks) && st.cfg.bar.edge.turn(bar::size(st, sh, ctx, i)).0 == 0.0;
     st.islands_on(ctx.monitor).filter(|i| !empty(*i) && !there.iter().any(|t| t.0 == *i)).collect()
 }
 /// Where along the bar a pill of that length goes when it comes out without the others: into the middle, or to its end.
@@ -264,7 +273,7 @@ mod tests {
     use smooth_platform::stats::{Disk, Stats};
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
-        (Ctx { apps: 0, monitor: 0, w, h }, State::new(Default::default(), look))
+        (Ctx { apps: 0, fewer: 0, monitor: 0, w, h }, State::new(Default::default(), look))
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
@@ -510,6 +519,34 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn world_clocks_become_fewer_and_never_lie_on_others() {
+        let sh = shared();
+        let names = ["Buenos Aires", "Seoul", "Madrid", "New York", "Kathmandu, Nepal, near Boudha", "Sydney", "Lima", "Oslo"];
+        let mut seen = std::collections::HashSet::new();
+        for (w, h) in [(3840.0, 2160.0), (2560.0, 1440.0), (1920.0, 1080.0), (1366.0, 768.0), (1080.0, 1920.0), (960.0, 540.0), (720.0, 1280.0)] {
+            for edge in Edge::ALL.iter().copied() {
+                for zone in Bar::ZONES {
+                    let (mut ctx, mut st) = screen(w, h);
+                    spread(&mut st);
+                    st.cfg.bar.edge = edge;
+                    st.cfg.bar.put(Island::Clocks, Some(zone));
+                    assert!(islands(&st, &sh, &mut ctx, None).iter().all(|i| i.0 != Island::Clocks), "nothing without a clock");
+                    let without = islands(&st, &sh, &mut ctx, None).len();
+                    st.clocks = names.map(|n| crate::state::WorldClock { name: n.into(), offset: Some(720) }).to_vec();
+                    let v = islands(&st, &sh, &mut ctx, None);
+                    let (all, whole): (Vec<_>, _) = (v.iter().map(|i| edge.seat((w, h), i.1)).collect(), edge.turn((w, h)).0);
+                    assert!(all.windows(2).all(|p| p[0].end() + GAP <= p[1].at + 0.01), "{edge:?} {zone:?}: {v:?} on {w}");
+                    assert!(all.iter().all(|s| s.at >= MARGIN && s.end() <= whole - MARGIN), "{edge:?} {zone:?}: {v:?} on {w}");
+                    let there = v.iter().any(|i| i.0 == Island::Clocks);
+                    // Others only go once a single clock is left.
+                    assert!(v.len() == without + 1 || ctx.fewer == names.len() - 1, "{edge:?} {zone:?} on {w}");
+                    seen.insert((there, ctx.fewer.min(1)));
+                }
+            }
+        }
+        assert!(seen.contains(&(true, 0)) && seen.contains(&(true, 1)), "{seen:?}");
     }
     #[test]
     fn what_is_clicked_stays_longer_than_what_is_read() {

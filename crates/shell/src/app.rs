@@ -894,6 +894,7 @@ impl App {
                 let was_day = was.div_euclid(86_400);
                 self.remind(was);
                 self.dirty |= topic::CLOCK | topic::AGENDA;
+                self.look_at_clocks(self.st.now.div_euclid(86_400) != was_day);
                 if self.st.now.div_euclid(86_400) != was_day {
                     self.dirty |= topic::GITHUB;
                     if !self.st.cfg.feeds.github.is_empty() {
@@ -1224,6 +1225,10 @@ impl App {
                 self.region();
                 self.look_at_keyboard();
                 self.after(Tick::Display, 400);
+            }
+            Ev::Time => {
+                self.look_at_clocks(true);
+                self.after(Tick::Minute, 0);
             }
             Ev::Display => self.after(Tick::Display, 400),
             Ev::Plugged => self.after(Tick::Drives, 500),
@@ -2823,6 +2828,7 @@ impl App {
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
+                self.prepare_clocks();
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
             }
@@ -3466,6 +3472,12 @@ impl App {
             jobs::WEATHER.next();
             jobs::TOWNS.next();
             self.later(Tick::Weather, 0);
+        }
+        if was.clocks != now.clocks {
+            self.look_at_clocks(false);
+            if self.names_clocks() {
+                self.name_clocks();
+            }
         }
         if was.weather.air != now.weather.air {
             self.later(Tick::Weather, 0);

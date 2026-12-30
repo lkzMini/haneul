@@ -324,6 +324,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
+        Island::Clocks => tr("World clocks"),
     }
 }
 
@@ -712,7 +713,7 @@ fn islands(l: &mut List) {
             return;
         }
         l.section(tr("On the bar of this screen"));
-        for i in cfg.bar.islands().filter(|i| *i != Island::Pill && (*i != Island::Tray || cfg.bar.has_tray())) {
+        for i in cfg.bar.islands().filter(|i| *i != Island::Pill && (*i != Island::Tray || cfg.bar.has_tray()) && (*i != Island::Clocks || !cfg.clocks.list.is_empty())) {
             let (on, key) = (cfg.bar.is_on(i, &key), key.clone());
             let act = Act::Set(Rc::new(move |c: &mut Config| {
                 c.bar.on_screen(&key, |s| {
@@ -751,6 +752,7 @@ fn islands(l: &mut List) {
             .collect();
         match i {
             Island::Tray if !cfg.bar.has_tray() => {}
+            Island::Clocks if cfg.clocks.list.is_empty() => {}
             _ => {
                 let sub = l.room(i);
                 l.pick(island_name(i), sub, &places)
@@ -815,6 +817,8 @@ fn islands(l: &mut List) {
             picks!(cfg.bar.meters, bar.meters; tr("Full") => Meters::Full, tr("Compact") => Meters::Compact, tr("Only the number") => Meters::Number),
         );
     }
+    clocks(l);
+    l.section(tr("Tray icons"));
     l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
     l.toggle(tr("An arrow for the other tray icons"), tr("Opens them next to the bar instead of in quick settings"), cfg.bar.tray_arrow, |c| {
         c.bar.tray_arrow ^= true;
@@ -1300,6 +1304,50 @@ fn ai(l: &mut List) {
     l.toggle(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), cfg.ai.warn, |c| c.ai.warn ^= true);
 }
 
+/// The clocks of other time zones: what there is, and a search for more.
+fn clocks(l: &mut List) {
+    let st = l.ui.st;
+    let list = &st.cfg.clocks.list;
+    l.section(tr("World clocks"));
+    for (i, c) in list.iter().enumerate() {
+        let zone = st.zones.iter().find(|z| z.id.eq_ignore_ascii_case(&c.zone));
+        l.warn = zone.is_none() && !st.zones.is_empty();
+        let sub = if l.warn { tr("Windows does not know this time zone") } else { &c.zone };
+        let title = zone.map_or(c.zone.as_str(), |z| &z.name);
+        let (field, one) = ((l.a.w - 2.0 * ROW_PAD) * 0.3, 32.0);
+        let Some(q) = l.row(title, sub, field + 8.0 + 3.0 * one) else { continue };
+        let mut a = rect(q.right() - field - 8.0 - 3.0 * one, q.y, field + 8.0 + 3.0 * one, q.h);
+        l.ui.field(a.cut_left(field).center(field, 34.0), Field::Clock(i as u16), zone.map_or(&c.zone, |z| z.city("")), None, 13.0);
+        if let Some(s) = l.ui.out.spots.last_mut() {
+            s.detail = [tr("Name of the clock"), title].join(", ");
+        }
+        a.cut_left(8.0);
+        // The place stays free at both ends, so the others are below each other.
+        for (glyph, label, act) in [
+            (g::UP, tr("Move up"), i.checked_sub(1).map(|to| ClockAct::Swap(i, to))),
+            (g::DOWN, tr("Move down"), (i + 1 < list.len()).then_some(ClockAct::Swap(i, i + 1))),
+            (g::DELETE, tr("Remove"), Some(ClockAct::Remove(i))),
+        ] {
+            let r = a.cut_left(one).center(one, one);
+            if let Some(act) = act {
+                l.ui.icon_button(r, glyph, label, Act::Clock(act)).detail = title.into();
+            }
+        }
+    }
+    l.field(tr("Add a clock"), tr("Search the time zones of Windows"), Field::Zone, tr("City, country or offset"));
+    // What is found belongs to that field, not to what is looked for in all the settings.
+    if l.find.is_some() || st.draft(Field::Zone).trim().is_empty() {
+        return;
+    }
+    let found = crate::clocks::found(st);
+    if found.is_empty() {
+        l.note(tr("No time zone fits that"));
+    }
+    for z in found {
+        l.button(&z.name, &z.id, tr("Choose"), Act::Clock(ClockAct::Add(z.city(st.draft(Field::Zone)).into(), z.id.clone())));
+    }
+}
+
 fn feeds(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
@@ -1455,6 +1503,7 @@ mod tests {
             "weather.town",
             "feeds.github",
             "feeds.calendars",
+            "clocks.list",
             "ai.sources",
             "ai.accounts",
         ];

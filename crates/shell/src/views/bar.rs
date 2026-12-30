@@ -260,7 +260,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
-        Island::Status | Island::Apps | Island::Tray | Island::Desktops => None,
+        Island::Status | Island::Apps | Island::Tray | Island::Desktops | Island::Clocks => None,
     }
 }
 
@@ -548,6 +548,64 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     f.gap(5.0);
 }
 
+/// The widest name of a world clock.
+const PLACE_W: f32 = 110.0;
+/// World clocks: each place with its time, and a small mark when it is another day there. Those without room are a number.
+fn clocks(f: &mut Flow, st: &State, ctx: Ctx) {
+    if st.clocks.is_empty() {
+        return;
+    }
+    let (c, down) = (f.c, f.down);
+    let (shown, rest) = st.clocks.split_at(st.clocks.len().saturating_sub(ctx.fewer).max(1));
+    let open = |ui: &mut Ui, r: Rect, words: String| {
+        let s = ui.spot(r, &words, 11.0, Act::Toggle(What::Settings(Page::Islands)));
+        s.tip = Some(words);
+        s.alt = Act::Open(What::Menu(Menu::Bar));
+    };
+    f.gap(if down { 8.0 } else { 6.0 });
+    for (i, clock) in shown.iter().enumerate() {
+        if i > 0 {
+            f.gap(if down { 5.0 } else { 2.0 });
+        }
+        let now = clock.shown(st);
+        let time = now.as_ref().map_or("–".to_string(), |s| s.time.clone());
+        let mark = now.map_or("", |s| crate::clocks::day_mark(s.day));
+        if down {
+            let from = f.x;
+            f.add(13.0, |ui, r| ui.center(&clock.name, r.inset(3.0, 0.0), 10.0, 400, c.dim));
+            f.sized(&time, &time, 12.5, 600, c.text);
+            if !mark.is_empty() {
+                f.add(12.0, |ui, r| ui.center(mark, r, 10.0, 600, c.accent));
+            }
+            let all = f.since(from, 3.0);
+            if let Some(ui) = &mut f.ui {
+                open(ui, all, clock.words(st));
+            }
+            continue;
+        }
+        // As wide as it gets, or the whole bar would move when an hour has one digit more.
+        let hour = if st.h24() { "00:00".into() } else { st.clock(12 * 60 + 58) };
+        let (name, digits) = (f.wide(&clock.name, 12.5, 400).ceil().min(PLACE_W) + 1.0, f.wide(&hour, 13.0, 600).max(f.wide(&time, 13.0, 600)).ceil() + 1.0);
+        let day = if mark.is_empty() { 0.0 } else { f.wide(mark, 10.0, 600).ceil() + 3.0 };
+        f.add(8.0 + name + 6.0 + digits + day + 8.0, |ui, r| {
+            open(ui, r.inset(0.0, 5.0), clock.words(st));
+            let mut a = r.inset(8.0, 0.0);
+            ui.text(&clock.name, a.cut_left(name), 12.5, 400, c.dim);
+            a.cut_left(6.0);
+            ui.text(&time, a.cut_left(digits), 13.0, 600, c.text);
+            ui.right(mark, a.offset(0.0, -4.0), 10.0, 600, c.accent);
+        });
+    }
+    if !rest.is_empty() {
+        let (n, words) = (format!("+{}", rest.len()), rest.iter().map(|x| x.words(st)).collect::<Vec<_>>().join("   "));
+        f.add(if down { 22.0 } else { 34.0 }, |ui, r| {
+            open(ui, if down { r.inset(3.0, 0.0) } else { r.inset(0.0, 5.0) }, words);
+            ui.center(&n, r, 12.0, 600, c.dim);
+        });
+    }
+    f.gap(if down { 8.0 } else { 6.0 });
+}
+
 /// What a virtual desktop is called.
 pub fn desk_name(st: &State, n: usize) -> String {
     match st.desks.all.get(n).map_or("", |d| &d.name) {
@@ -627,6 +685,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Pill => return pill(f, st, ctx),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
+        Island::Clocks => return clocks(f, st, ctx),
         Island::Desktops => return desks(f, st),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
@@ -1735,7 +1794,7 @@ mod tests {
             st.cfg.bar.desktops = look;
             let w = [0, 1, 2].map(|n| {
                 st.desks.shown = n;
-                size(&st, &sh, Ctx { apps: 4, monitor: 0, w: 1920.0, h: 1080.0 }, Island::Desktops).0
+                size(&st, &sh, Ctx { apps: 4, fewer: 0, monitor: 0, w: 1920.0, h: 1080.0 }, Island::Desktops).0
             });
             assert!(w[0] == w[1] && w[1] == w[2], "{w:?}");
         }
@@ -1806,7 +1865,7 @@ mod tests {
         let mut st = State::new(Default::default(), plain());
         st.cfg.bar.recycle_bin = true;
         st.tasks = (0..40).map(|i| smooth_core::tasks::Task { id: i.to_string(), ..Default::default() }).collect();
-        let mut ctx = Ctx { apps: 0, monitor: 1, w: 900.0, h: 600.0 };
+        let mut ctx = Ctx { apps: 0, fewer: 0, monitor: 1, w: 900.0, h: 600.0 };
         let all = crate::layout::islands(&st, &sh, &mut ctx, None);
         assert!((4..40).contains(&ctx.apps) && all.iter().all(|(_, r)| r.x >= 0.0 && r.right() <= ctx.w), "{} in {all:?}", ctx.apps);
         let wide = size(&st, &sh, ctx, Island::Apps).0;
@@ -1819,7 +1878,7 @@ mod tests {
         use super::*;
         use smooth_core::config::GpuShows;
         let sh = smooth_compose::Gfx::fonts().unwrap();
-        let ctx = Ctx { apps: 0, monitor: 1, w: 1920.0, h: 1080.0 };
+        let ctx = Ctx { apps: 0, fewer: 0, monitor: 1, w: 1920.0, h: 1080.0 };
         let mut st = State::new(Default::default(), plain());
         st.stats.gpus = vec![Gpu { celsius: Some(50.0), total: 8 << 30, ..Default::default() }];
         for shows in GpuShows::ALL {
@@ -1840,7 +1899,7 @@ mod tests {
     fn nothing_on_an_upright_bar_is_wider_than_the_bar() {
         use super::*;
         let sh = smooth_compose::Gfx::fonts().unwrap();
-        let ctx = Ctx { apps: 4, monitor: 0, w: 1920.0, h: 1080.0 };
+        let ctx = Ctx { apps: 4, fewer: 0, monitor: 0, w: 1920.0, h: 1080.0 };
         let mut st = State::new(Default::default(), plain());
         st.cfg.status.seconds = true;
         st.battery = Some(smooth_platform::power::Battery { percent: 100, charging: false, plugged: true, saver: false, minutes: None });
@@ -1901,7 +1960,7 @@ mod tests {
         assert_eq!(says(&st), "Recorder is listening");
         // With nothing left the time stays, or there would be nothing to point at.
         let sh = smooth_compose::Gfx::fonts().unwrap();
-        let ctx = Ctx { apps: 0, monitor: 1, w: 1920.0, h: 1080.0 };
+        let ctx = Ctx { apps: 0, fewer: 0, monitor: 1, w: 1920.0, h: 1080.0 };
         st.cfg.status.date = smooth_core::config::DateShows::Off;
         st.cfg.status.hidden = vec![Symbol::Clock];
         let whole = size(&st, &sh, ctx, Island::Status).0;

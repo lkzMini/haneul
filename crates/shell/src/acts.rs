@@ -487,6 +487,7 @@ impl App {
                 }
                 self.events_changed();
             }
+            Act::Clock(a) => self.clock_act(a),
             Act::Field(f) => self.set_field(Some(f)),
             Act::Submit(f) => self.submit(f),
             Act::Result(i) => {
@@ -995,6 +996,7 @@ impl App {
         };
         match f {
             Field::Search | Field::Filter | Field::Clips | Field::Find => {}
+            Field::Zone => self.add_found_clock(),
             Field::FolderName => self.set_field(None),
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
@@ -1073,7 +1075,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Words | Field::Engine | Field::Github => self.set_field(None),
+            Field::Name | Field::Words | Field::Engine | Field::Github | Field::Clock(_) => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -1087,6 +1089,11 @@ impl App {
                 }
             }
             Field::Name => self.set(|c| c.general.name = t),
+            Field::Clock(i) => self.set(|c| {
+                if let Some(c) = c.clocks.list.get_mut(i as usize) {
+                    c.label = t;
+                }
+            }),
             Field::Words => self.set(|c| c.pill.words = t),
             Field::Engine => {
                 let own = if t.is_empty() || t.contains("://") { t } else { format!("https://{t}") };

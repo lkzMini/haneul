@@ -184,6 +184,24 @@ pub enum Field {
     Clips,
     /// The search in the settings.
     Find,
+    /// The name of a clock, and the search for its time zone.
+    Clock(u16),
+    Zone,
+}
+
+/// A clock of another time zone.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WorldClock {
+    pub name: String,
+    /// Minutes ahead of UTC at the moment.
+    pub offset: Option<i32>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum ClockAct {
+    /// Its name and its zone.
+    Add(String, String),
+    Remove(usize),
+    Swap(usize, usize),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -384,6 +402,7 @@ pub enum Act {
     /// The weather is to be that of where the computer is.
     Here,
     Set(Change),
+    Clock(ClockAct),
     Autostart(bool),
     /// Copy this program to the user's programs and go on from there.
     Install,
@@ -691,6 +710,11 @@ pub struct State {
     /// The day whose hours the weather shows.
     pub forecast: usize,
     pub towns: Vec<Town>,
+    pub clocks: Vec<WorldClock>,
+    /// Minutes this computer is ahead of UTC, for those.
+    pub offset: i32,
+    /// Every time zone, once somebody needs them.
+    pub zones: Vec<smooth_platform::zones::Zone>,
     pub events: Vec<Event>,
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
@@ -891,6 +915,9 @@ impl State {
             weather: None,
             forecast: 0,
             towns: vec![],
+            clocks: vec![],
+            offset: 0,
+            zones: vec![],
             events: vec![],
             own: vec![],
             todos: vec![],

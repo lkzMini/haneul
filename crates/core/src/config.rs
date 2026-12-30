@@ -3,6 +3,7 @@ use crate::agents::Maker;
 use crate::color::Color;
 use crate::feeds::Town;
 use crate::stash::Stash;
+use crate::world_clocks::ClockEntry;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
@@ -231,6 +232,8 @@ pub enum Island {
     Tray,
     Desktops,
     ShowDesktop,
+    /// Other time zones.
+    Clocks,
 }
 
 impl Island {
@@ -250,6 +253,7 @@ impl Island {
         Island::Tray,
         Island::Desktops,
         Island::ShowDesktop,
+        Island::Clocks,
     ];
     /// Those that measure the computer.
     pub fn meter(self) -> bool {
@@ -337,6 +341,14 @@ pub struct Config {
     pub feeds: Feeds,
     pub ai: Ai,
     pub tools: Tools,
+    pub clocks: Clocks,
+}
+
+/// The clocks of other time zones, in their order.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Clocks {
+    pub list: Vec<ClockEntry>,
 }
 
 /// Something of Windows another program can stand in for.
@@ -698,9 +710,12 @@ impl Bar {
     }
     /// The islands of the beginning in their places. What was pinned to the bar stays pinned.
     pub fn reset_layout(&mut self) {
-        let new = Bar::default();
+        let (new, clocks) = (Bar::default(), self.zone(Island::Clocks).is_some());
         (self.left, self.order, self.right) = (new.left, new.order, new.right);
         self.place_tray();
+        if clocks {
+            self.place_clocks();
+        }
         for s in self.screens.values_mut() {
             s.without.clear();
         }
@@ -715,6 +730,14 @@ impl Bar {
             let row = self.row_mut(self.zone(Island::Status).unwrap_or_default());
             let at = row.iter().position(|i| *i == Island::Status).unwrap_or(0);
             row.insert(at, Island::Tray);
+        }
+    }
+    /// The clocks of other zones start next to the clock too.
+    pub fn place_clocks(&mut self) {
+        if self.zone(Island::Clocks).is_none() {
+            let row = self.row_mut(self.zone(Island::Status).unwrap_or_default());
+            let at = row.iter().position(|i| *i == Island::Status).unwrap_or(0);
+            row.insert(at, Island::Clocks);
         }
     }
     pub fn toggle_tray_pin(&mut self, key: &str) {
@@ -1389,6 +1412,7 @@ impl Config {
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
             tools: section(&t, "tools"),
+            clocks: section(&t, "clocks"),
         };
         // Up to 0.6 there was one row, and at its end the button for the desktop went to the corner by itself.
         if t.get("bar").is_some_and(|b| b.get("right").is_none()) && c.bar.order.last() == Some(&Island::ShowDesktop) {
@@ -1420,6 +1444,7 @@ impl Config {
         let size = &mut self.general.size;
         *size = if size.is_finite() { size.clamp(General::SIZE_MIN, General::SIZE_MAX).round() } else { 100.0 };
         self.bar.repair();
+        self.clocks.list = crate::world_clocks::tidy(std::mem::take(&mut self.clocks.list));
         let mut seen = std::collections::HashSet::new();
         self.quick.tiles.retain(|t| seen.insert(*t));
         if let Some(pins) = &mut self.bar.start_pins {
@@ -1474,6 +1499,9 @@ impl Config {
         if keys.contains(&"bar.order") {
             // What is pinned stays, and has to be somewhere.
             c.bar.place_tray();
+            if self.bar.zone(Island::Clocks).is_some() {
+                c.bar.place_clocks();
+            }
         }
         c
     }
@@ -1497,6 +1525,18 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn world_clocks_are_kept_and_older_files_have_none() {
+        let old = Config::parse("[general]\nwelcomed = true\n[bar]\nall_screens = true\norder = [\"status\", \"pill\", \"apps\"]\n");
+        assert!(old.general.welcomed && old.clocks.list.is_empty() && old.bar.zone(Island::Clocks).is_none());
+        assert_eq!(old.general.win_opens, WinOpens::Launcher);
+        let mut c = Config::parse("[bar]\nright = [\"clocks\"]\n[[clocks.list]]\nlabel = \" Seoul \"\nzone = \"Korea Standard Time\"\n[[clocks.list]]\nzone = \"korea standard time\"\n");
+        assert_eq!(c.clocks.list, [ClockEntry { label: "Seoul".into(), zone: "Korea Standard Time".into() }]);
+        assert_eq!(c.bar.zone(Island::Clocks), Some(Zone::Right));
+        assert_eq!(Config::parse(&toml::to_string(&c).unwrap()), c);
+        c.bar.reset_layout();
+        assert!(c.bar.zone(Island::Clocks).is_some(), "whoever has clocks keeps the island");
+    }
     #[test]
     fn a_reset_touches_only_what_it_names() {
         let mut c = Config::default();

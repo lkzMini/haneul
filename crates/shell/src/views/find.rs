@@ -172,7 +172,7 @@ mod tests {
     fn it_is_one_line_until_something_is_typed() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
-        let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
+        let ctx = Ctx { apps: 0, fewer: 0, monitor: 0, w: 1920.0, h: 1080.0 };
         assert_eq!(size(&st, ctx), (W, FIELD));
         st.drafts.insert(Field::Search, smooth_core::edit::TextBox::new("a"));
         st.results = vec![hit("a", "App"), hit("b", "App"), hit("c", "Web")];

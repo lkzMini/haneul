@@ -10,7 +10,24 @@ pub const ORIGIN_URL: &str = "https://github.com/fursonek/smooth";
 pub const LAUNCHER_URL: &str = "https://github.com/laroping/smooth-desktop";
 
 /// Texts this fork has added. They are in English and Spanish, and other languages show the English one.
-pub const OWN_TEXTS: &[&str] = &["Opens the Start menu of Windows", "Launcher", "Top hit", "Search apps, files and settings", "Win on its own opens", "The button on the bar always opens Start"];
+pub const OWN_TEXTS: &[&str] = &[
+    "Opens the Start menu of Windows",
+    "Launcher",
+    "Top hit",
+    "Search apps, files and settings",
+    "Win on its own opens",
+    "The button on the bar always opens Start",
+    "World clocks",
+    "Add a clock",
+    "City, country or offset",
+    "Search the time zones of Windows",
+    "Name of the clock",
+    "No time zone fits that",
+    "Windows does not know this time zone",
+    "Tomorrow, there",
+    "Two days ago",
+    "In two days",
+];
 
 /// The translations are those of Smooth and stay as they are in the files. Korean words change with the sound a name ends in.
 pub fn rename(text: &str) -> String {
