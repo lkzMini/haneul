@@ -11,7 +11,8 @@ What is different:
 
 - It has names of its own everywhere (`haneul.exe`, `%LOCALAPPDATA%\Haneul`, its entries in Windows), so it can be on the same
   computer as Smooth and touches nothing that belongs to it. If Smooth is running, Haneul does not start, except with `--try`.
-- The Windows key opens a small launcher, or Start as before (Settings > Shortcuts). It is adapted from
+- The Windows key, Win+S and the button on the bar open a small launcher, or Start as before (Settings > Shortcuts). The
+  launcher is adapted from
   [Smooth Desktop](https://github.com/laroping/smooth-desktop) by laroping and contributors, another modified version of Smooth
   under the GPL 3.0.
 - An island with the clocks of other time zones, with daylight saving (Settings > Islands). It is there once a clock is added.

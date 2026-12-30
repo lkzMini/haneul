@@ -1001,6 +1001,23 @@ impl State {
     pub fn today(&self) -> Date {
         Date::of(self.now)
     }
+    /// What of ours opens when somebody asks for Start, whichever way. There is never more than this one.
+    pub fn start(&self) -> What {
+        match self.cfg.general.start_opens {
+            smooth_core::config::StartOpens::Launcher => What::Find,
+            smooth_core::config::StartOpens::Start => What::Start,
+        }
+    }
+    /// The same for what a click asks for.
+    pub fn follow(&self, a: Act) -> Act {
+        match a {
+            // The button opens the menu of Windows then.
+            Act::Toggle(What::Start) if self.cfg.search.windows_start => a,
+            Act::Toggle(What::Start) => Act::Toggle(self.start()),
+            Act::Open(What::Start) => Act::Open(self.start()),
+            _ => a,
+        }
+    }
     pub fn h24(&self) -> bool {
         use smooth_core::config::Clock;
         match self.cfg.general.clock {
@@ -1496,6 +1513,23 @@ pub mod tests {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
         st.apps = apps;
         st
+    }
+    #[test]
+    fn only_one_menu_can_be_reached() {
+        use smooth_core::config::StartOpens;
+        let look = os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        for (opens, is, other) in [(StartOpens::Launcher, What::Find, What::Start), (StartOpens::Start, What::Start, What::Find)] {
+            st.cfg.general.start_opens = opens;
+            // The keys ask for this, and what is clicked for one of the others.
+            assert_eq!(st.start(), is);
+            assert!(matches!(st.follow(Act::Toggle(What::Start)), Act::Toggle(w) if w == is && w != other));
+            assert!(matches!(st.follow(Act::Open(What::Start)), Act::Open(w) if w == is));
+            assert!(matches!(st.follow(Act::Toggle(What::Home)), Act::Toggle(What::Home)));
+        }
+        st.cfg.general.start_opens = StartOpens::Launcher;
+        st.cfg.search.windows_start = true;
+        assert!(matches!(st.follow(Act::Toggle(What::Start)), Act::Toggle(What::Start)), "the button opens that of Windows");
     }
     #[test]
     fn movement_and_saving_follow_windows_unless_told_otherwise() {

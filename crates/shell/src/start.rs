@@ -110,7 +110,7 @@ impl App {
         let open = wins::start_open();
         if let (Some(next), false) = (&self.theirs.next, open) {
             if next.ours {
-                self.open(self.behind_win(), Some(self.here()), None);
+                self.open(self.st.start(), Some(self.here()), None);
             }
             (self.theirs.next, self.theirs.tries) = (None, 0);
         } else if self.theirs.tries >= TRIES {

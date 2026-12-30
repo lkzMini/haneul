@@ -2733,13 +2733,6 @@ impl App {
         self.soft = true;
         self.dirty |= topic::VIEW;
     }
-    /// What the Windows key opens on its own.
-    pub fn behind_win(&self) -> What {
-        match self.st.cfg.general.win_opens {
-            smooth_core::config::WinOpens::Launcher => What::Find,
-            smooth_core::config::WinOpens::Start => What::Start,
-        }
-    }
     /// Say which of the tiles are being looked at. Nobody reads anything for the others.
     fn watch(&mut self, panel: Option<&What>) {
         let main = matches!(panel, Some(What::Quick(Quick::Main)));

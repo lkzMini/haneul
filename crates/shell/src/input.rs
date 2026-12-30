@@ -1794,7 +1794,7 @@ impl App {
         };
         match k {
             Key::Language => self.look_at_keyboard(),
-            Key::Win => toggle(self, self.behind_win(), true),
+            Key::Win => toggle(self, self.st.start(), true),
             Key::WindowsStart => self.ask_for_theirs(),
             Key::System => {
                 let here = self.here();
@@ -1814,7 +1814,7 @@ impl App {
                     self.open_menu(What::Menu(Menu::System), here, r.cx(), r.cy());
                 }
             }
-            Key::Search => toggle(self, What::Start, false),
+            Key::Search => toggle(self, self.st.start(), false),
             Key::Clips => toggle(self, What::Clips, false),
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
             Key::Quick => toggle(self, What::Quick(Quick::Main), false),

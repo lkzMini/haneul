@@ -476,7 +476,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "alerts.shots",
             "alerts.downloads",
         ],
-        Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "general.windows_start_key", "general.win_opens", "switcher.same_app"],
+        Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "general.windows_start_key", "general.start_opens", "switcher.same_app"],
         Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.grouped", "ai.warn"],
         Page::Feeds => &["weather.units", "weather.air"],
         Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.forget_days", "feeds.remember"],
@@ -1153,6 +1153,15 @@ fn alerts(l: &mut List) {
 fn keys(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
+    // With the Start menu of Windows in its place, only Win+S is left to open ours.
+    if !cfg.search.windows_start || cfg.general.win_key && cfg.general.search_key {
+        l.section(tr("Start"));
+        l.pick(
+            tr("Start opens"),
+            if cfg.search.windows_start { "Win+S" } else { tr("With the Windows key, Win+S and the button on the bar") },
+            picks!(cfg.general.start_opens, general.start_opens; tr("Launcher") => StartOpens::Launcher, tr("Start") => StartOpens::Start),
+        );
+    }
     l.section(tr("Taken over from Windows"));
     l.toggle(tr("Windows key"), tr("Start, Win+1–9, Win+A, Win+N, Win+B, Win+S, Win+X"), cfg.general.win_key, |c| c.general.win_key ^= true);
     l.toggle("Alt+Tab", tr("Live window switcher; type to filter, Del or Ctrl+W closes"), cfg.general.alt_tab, |c| c.general.alt_tab ^= true);
@@ -1166,17 +1175,12 @@ fn keys(l: &mut List) {
     if cfg.general.win_key {
         l.toggle("Win+S", tr("Opens this search. Switched off, that of Windows"), cfg.general.search_key, |c| c.general.search_key ^= true);
         if !cfg.search.windows_start {
-            l.pick(
-                tr("Win on its own opens"),
-                tr("The button on the bar always opens Start"),
-                picks!(cfg.general.win_opens, general.win_opens; tr("Launcher") => WinOpens::Launcher, tr("Start") => WinOpens::Start),
-            );
             l.toggle("Ctrl+Win", tr("Opens the Start menu of Windows"), cfg.general.windows_start_key, |c| c.general.windows_start_key ^= true);
         }
     }
     l.section(tr("All shortcuts"));
     for (k, t) in [
-        ("Win", if cfg.general.win_opens == WinOpens::Launcher && !cfg.search.windows_start { tr("Launcher") } else { tr("Start and search") }),
+        ("Win", if cfg.general.start_opens == StartOpens::Launcher && !cfg.search.windows_start { tr("Launcher") } else { tr("Start and search") }),
         ("Ctrl + Win", tr("Opens the Start menu of Windows")),
         ("Win + 1…9", tr("Open or switch to an app on the bar")),
         ("Win + Shift + 1…9", tr("New window of that app")),

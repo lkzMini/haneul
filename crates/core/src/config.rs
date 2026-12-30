@@ -29,8 +29,8 @@ choice!(
     AppsOn { Everywhere, MainAndOwn, Own }
 );
 choice!(
-    /// What the Windows key opens on its own.
-    WinOpens { Launcher, Start }
+    /// What of ours opens, wherever Start is asked for: the Windows key, Win+S and the button on the bar.
+    StartOpens { Launcher, Start }
 );
 choice!(
     /// An app with several windows: a click goes to the next one, shows all to choose from, or each has its own icon.
@@ -438,7 +438,9 @@ pub struct General {
     pub search_key: bool,
     /// Ctrl+Win opens the Start menu of Windows, while Win alone opens ours.
     pub windows_start_key: bool,
-    pub win_opens: WinOpens,
+    /// It was only about the Windows key at first, and called so.
+    #[serde(alias = "win_opens")]
+    pub start_opens: StartOpens,
     pub clock: Clock,
     pub week: Week,
     /// What months, days and years are counted by.
@@ -1126,7 +1128,7 @@ impl Default for General {
             clips_key: true,
             search_key: true,
             windows_start_key: true,
-            win_opens: WinOpens::Launcher,
+            start_opens: StartOpens::Launcher,
             clock: Clock::Auto,
             week: Week::Auto,
             calendar: Calendar::Gregorian,
@@ -1526,10 +1528,24 @@ impl Config {
 mod tests {
     use super::*;
     #[test]
+    fn what_start_opens_was_about_one_key_before() {
+        for (file, is) in
+            [("win_opens = \"start\"", StartOpens::Start), ("win_opens = \"launcher\"", StartOpens::Launcher), ("start_opens = \"start\"", StartOpens::Start), ("win_opens = 7", StartOpens::Launcher)]
+        {
+            // Also next to a value that is no good, when each key is read on its own.
+            for beside in ["", "\nwin_key = 3"] {
+                let c = Config::parse(&format!("[general]\n{file}{beside}\nwelcomed = true\n"));
+                assert!(c.general.start_opens == is && c.general.welcomed && c.general.win_key, "{file}{beside}");
+                let saved = toml::to_string(&c).unwrap();
+                assert!(!saved.contains("win_opens") && Config::parse(&saved) == c);
+            }
+        }
+    }
+    #[test]
     fn world_clocks_are_kept_and_older_files_have_none() {
         let old = Config::parse("[general]\nwelcomed = true\n[bar]\nall_screens = true\norder = [\"status\", \"pill\", \"apps\"]\n");
         assert!(old.general.welcomed && old.clocks.list.is_empty() && old.bar.zone(Island::Clocks).is_none());
-        assert_eq!(old.general.win_opens, WinOpens::Launcher);
+        assert_eq!(old.general.start_opens, StartOpens::Launcher);
         let mut c = Config::parse("[bar]\nright = [\"clocks\"]\n[[clocks.list]]\nlabel = \" Seoul \"\nzone = \"Korea Standard Time\"\n[[clocks.list]]\nzone = \"korea standard time\"\n");
         assert_eq!(c.clocks.list, [ClockEntry { label: "Seoul".into(), zone: "Korea Standard Time".into() }]);
         assert_eq!(c.bar.zone(Island::Clocks), Some(Zone::Right));

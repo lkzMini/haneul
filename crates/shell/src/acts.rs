@@ -105,6 +105,7 @@ impl App {
         if chosen {
             self.close_menu();
         }
+        let a = self.st.follow(a);
         let done = chosen && brings_nothing(&a);
         match a {
             Act::None | Act::Slide(_) => {}
