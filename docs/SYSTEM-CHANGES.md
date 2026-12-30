@@ -68,7 +68,7 @@ covered because you asked for it and because a new wallpaper can change them.
 
 | Item | When | Source | Undone by quitting? | Covered |
 |---|---|---|---|---|
-| `%LOCALAPPDATA%\Smooth\` (or `%SMOOTH_HOME%`): `config.toml`, `todos.json`, `events.json`, `stash.json`, `screen.json`, `habits.json`, `timer.json`, `update.json`, `claude*.json`, `claude-line.txt`, `taskbar.txt`, `crash.txt`, `stash\`, `calendars\`, and `.bad` or `.tmp` variants | At every start and while running, also with `--try` | `platform/src/util.rs:57-64`; `shell/src/app.rs:166-171`, `:435`, `:3344`, `:3428`; `shell/src/jobs.rs:253`, `:504`, `:545`; `shell/src/update.rs:27`; `shell/src/main.rs:113`; `core/src/store.rs:59-149` | No, only `taskbar.txt` goes. `--uninstall` asks (`shell/src/install.rs:159-165`) | Yes, with contents |
+| `%LOCALAPPDATA%\Smooth\` (or `%SMOOTH_HOME%`): `config.toml`, `todos.json`, `events.json`, `stash.json`, `screen.json`, `habits.json`, `timer.json`, `window.json`, `update.json`, `claude*.json`, `claude-line.txt`, `taskbar.txt`, `crash.txt`, `stash\`, `calendars\`, and `.bad` or `.tmp` variants | At every start and while running, also with `--try` | `platform/src/util.rs:57-64`; `shell/src/app.rs:166-171`, `:435`, `:3344`, `:3428`; `shell/src/jobs.rs:253`, `:504`, `:545`; `shell/src/update.rs:27`; `shell/src/main.rs:113`; `core/src/store.rs:59-149` | No, only `taskbar.txt` goes. `--uninstall` asks (`shell/src/install.rs:159-165`) | Yes, with contents |
 | `%LOCALAPPDATA%\Programs\Smooth\smooth.exe` | `--install` | `shell/src/install.rs:63-65`, `:94-99` | No. `--uninstall` | Yes |
 | `smooth.new.exe` and `smooth.old.exe` beside the program | An update that was clicked | `shell/src/update.rs:33-47`, `:84-109` | They go 40 s after the next start | Only in the installed folder |
 | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Smooth.lnk` | `--install` | `shell/src/install.rs:66-68`, `:101` | No. `--uninstall` | Yes |
@@ -132,6 +132,7 @@ moved banners or brightness window, no guard process, no autostart, nothing unde
 | `stash.json`, `stash\` | when you copy something, in any program: texts, links, files and pictures, sealed with the key of your Windows account. What password managers mark as secret, and what looks like a key or token, is left out. *Settings > Privacy > Remember what I copy* switches it off |
 | `config.toml` | when the welcome panel is closed or a setting is changed |
 | `habits.json`, `todos.json`, `events.json`, `timer.json` | when you start something from search, add a task or an event, or start a timer |
+| `window.json` | when the window of the settings is closed, moved or resized: its place, size and last page |
 | `crash.txt` | if it crashes |
 
 **Asks Windows for**

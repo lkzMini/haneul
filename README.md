@@ -17,6 +17,8 @@ What is different:
   under the GPL 3.0.
 - An island with the clocks of other time zones, with daylight saving (Settings > Islands). It is there once a clock is added.
 - Ctrl+Win opens the Start menu of Windows, while Win alone stays with Haneul (Settings > Shortcuts).
+- The settings are a window of their own: on the bar and in Alt+Tab, open until it is closed. Lists scroll by a mark beside
+  them, not on them.
 - It never looks for updates and has no updater. A new version is built from the source.
 - [What it changes in Windows](docs/SYSTEM-CHANGES.md) is written down, and there are scripts that save and restore it.
 
