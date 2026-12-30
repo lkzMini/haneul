@@ -25,6 +25,8 @@ pub const CRASHES: &str = "HANEUL_CRASHES";
 
 // Window classes, messages and marks on windows.
 pub const SHELL: PCWSTR = w!("HaneulShell");
+/// The window of the settings.
+pub const SETTINGS: PCWSTR = w!("HaneulSettings");
 pub const HOST: PCWSTR = w!("HaneulShellHost");
 pub const HOOK: PCWSTR = w!("HaneulShellHook");
 pub const CALL: PCWSTR = w!("HaneulShellCall");
@@ -56,7 +58,7 @@ mod tests {
 
     #[test]
     fn no_name_is_one_of_smooth() {
-        let wide = [SHELL, HOST, HOOK, CALL, EVERYTHING, REAL_TASKS, CLEAR].map(|n| unsafe { n.to_string() }.unwrap());
+        let wide = [SHELL, SETTINGS, HOST, HOOK, CALL, EVERYTHING, REAL_TASKS, CLEAR].map(|n| unsafe { n.to_string() }.unwrap());
         let plain = [EXE, PROGRAMS, SHORTCUT, UNINSTALL, CLAUDE_BEFORE, CLAUDE_FLAG, HOME, SCREEN, TEST, CRASHES, TASKS, smooth_core::APP].map(String::from);
         for n in wide.into_iter().chain(plain).chain([mutex().to_string(), String::from_utf8_lossy(SEALED).into()]) {
             assert!(!n.to_lowercase().contains("smooth") && n.to_lowercase().contains("haneul"), "{n}");

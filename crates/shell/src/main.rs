@@ -5,6 +5,7 @@ mod ask;
 mod clips;
 mod clocks;
 mod drop;
+mod frame;
 mod guard;
 mod icons;
 mod input;
@@ -23,6 +24,7 @@ mod ui;
 mod uia;
 mod views;
 mod win;
+mod window;
 
 use smooth_platform::{names, taskbar, util};
 use std::time::{Duration, Instant};

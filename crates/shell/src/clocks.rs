@@ -1,6 +1,6 @@
 //! Clocks of other time zones: what the island shows of them, and how they are changed in the settings.
 use crate::app::{App, Tick};
-use crate::state::{ClockAct, Field, State, What, WorldClock};
+use crate::state::{ClockAct, Field, State, WorldClock};
 use crate::views::topic;
 use smooth_core::config::{Config, Island};
 use smooth_core::edit::TextBox;
@@ -126,7 +126,7 @@ impl App {
     }
     /// Whether the settings are open, where the clocks have their names.
     pub fn names_clocks(&self) -> bool {
-        matches!(self.panel(), Some(What::Settings(_)))
+        self.desk.is_some()
     }
 }
 

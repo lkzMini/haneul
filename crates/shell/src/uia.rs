@@ -150,7 +150,11 @@ pub fn publish(a: &App) {
         (s.input, Rc::new(out))
     });
     let all: HashMap<_, _> = all.collect();
-    SNAPS.set(all);
+    // The screens and the window of the settings come one after the other. Those that are gone were forgotten.
+    SNAPS.with_borrow_mut(|s| s.extend(all));
+    if a.within() {
+        return;
+    }
     // The keyboard stays in the field while the arrows move through a list: say what is chosen.
     let chosen = match a.panel() {
         Some(What::Start | What::Find) => a.st.results.get(a.st.selected).map(|h| format!("{}, {}", h.title, h.kind)),

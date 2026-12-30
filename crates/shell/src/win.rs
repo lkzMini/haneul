@@ -97,6 +97,8 @@ pub enum Ev {
     Drag(isize, crate::drop::Load, Option<(i32, i32)>),
     /// Let go there: files, or else pictures that are none yet, or else text.
     Drop(isize, crate::drop::Load, (i32, i32), Vec<String>, Vec<Vec<u8>>, Option<String>),
+    /// The window of the settings.
+    Frame(isize, crate::frame::Change),
     /// A screen reader or another tool wants something from the place with this number.
     Ask(isize, usize, crate::uia::Ask),
 }
@@ -207,7 +209,7 @@ fn call_message() -> u32 {
     unsafe { RegisterWindowMessageW(names::CALL) }
 }
 
-unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+pub unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         let me = id(h);
         let (x, y) = ((l.0 & 0xffff) as i16 as i32, (l.0 >> 16 & 0xffff) as i16 as i32);
@@ -547,6 +549,10 @@ fn takes_front(h: HWND) -> bool {
 /// click activates, or nothing on the bar could bring another program forward. Windows looks at this before it tells us of
 /// the click.
 fn let_click_take_front(h: HWND) {
+    // The settings are a window like any other.
+    if unsafe { GetWindowLongW(h, GWL_EXSTYLE) } as u32 & WS_EX_APPWINDOW.0 != 0 {
+        return;
+    }
     let wanted = smooth_platform::wins::front_is_locked();
     if wanted != takes_front(h) {
         unsafe { SetWindowLongW(h, GWL_EXSTYLE, GetWindowLongW(h, GWL_EXSTYLE) ^ WS_EX_NOACTIVATE.0 as i32) };

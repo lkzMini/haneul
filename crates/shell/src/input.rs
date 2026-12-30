@@ -67,8 +67,6 @@ pub enum Grab {
     Window,
     /// Pressed beside the switcher, which is gone. Whoever lies there is not to get the release alone.
     Beside,
-    /// The settings, taken where there is nothing to click: where the pointer was, and how far from the middle they were.
-    Sheet((f32, f32), (f32, f32)),
 }
 
 /// Where something from another program can go when it rests on something of the bar.
@@ -167,7 +165,7 @@ impl App {
     fn at_the_edge(&mut self, n: usize) {
         // What is full screen has the edge to itself: a video has buttons there, and in a game the
         // pointer goes anywhere without being seen.
-        if self.screens[n].side == Side::Here || self.waiting(Tick::Reveal) || self.covered.contains(&self.screens[n].m.id) {
+        if self.within() || self.screens[n].side == Side::Here || self.waiting(Tick::Reveal) || self.covered.contains(&self.screens[n].m.id) {
             return;
         }
         // While the bar is away, a panel in the middle of the screen hears the pointer too.
@@ -291,10 +289,6 @@ impl App {
             Grab::Island(i, grip) => self.drag_island(n, *i, at - grip),
             Grab::Window | Grab::Beside => {}
             Grab::Tray => self.drag_tray(),
-            Grab::Sheet(from, was) => {
-                let by = (was.0 + x - from.0, was.1 + y - from.1);
-                self.st.settings_at = self.screens[n].move_settings(&self.st, self.motion, by);
-            }
         }
     }
 
@@ -696,14 +690,7 @@ impl App {
         }
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
             if slot == Slot::Sheet && button == Button::Left && matches!(self.screens[n].surface(Slot::Sheet).map(|s| &s.what), Some(What::Settings(_))) {
-                self.resume_tray_input(h);
-                self.set_field(None);
-                if wins::foreground() != h {
-                    self.keep_open(h);
-                }
-                win::capture(Some(h));
-                self.grab = Grab::Sheet((x, y), self.st.settings_at);
-                return;
+                return self.set_field(None);
             }
             // On an empty part of the bar the right button still means the bar's menu.
             if self.is_island(n, slot) && button == Button::Right {
@@ -730,7 +717,7 @@ impl App {
             self.keep_open(h);
         }
         // Back from another window to one of ours that stayed open.
-        if slot == Slot::Sheet && matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_))) && wins::foreground() != h {
+        if slot == Slot::Sheet && matches!(self.panel(), Some(What::Welcome(_))) && wins::foreground() != h {
             self.keep_open(h);
         }
         win::capture(Some(h));
@@ -904,7 +891,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Grab::Tray => self.drop_tray(true),
-            Grab::Text(..) | Grab::Sheet(..) | Grab::Scroll(..) | Grab::Rim(..) | Grab::Beside => {}
+            Grab::Text(..) | Grab::Scroll(..) | Grab::Rim(..) | Grab::Beside => {}
         }
     }
 

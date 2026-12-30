@@ -1,4 +1,6 @@
 //! One screen: its two windows, the islands and whatever is open above them.
+mod framed;
+
 use crate::clips::Flight;
 use crate::layout;
 use crate::state::*;
@@ -96,7 +98,6 @@ pub fn arrange(st: &State, sh: &Shared, ctx: &mut Ctx, open: Option<&Panel>, gro
 pub fn place_of(st: &State, sh: &Shared, ctx: Ctx, p: &Panel, apps: Option<Rect>) -> Rect {
     let s = views::size(st, sh, ctx, &p.what);
     match &p.what {
-        What::Settings(_) => layout::aside(ctx, s, st.settings_at).0,
         What::Switcher if st.cfg.switcher.place == SwitcherAt::Bar => {
             let (edge, screen) = (st.cfg.bar.edge, (ctx.w, ctx.h));
             let middle = Seat { at: edge.turn(screen).0 / 2.0, ..Default::default() };
@@ -120,7 +121,7 @@ fn centred(st: &State, w: &What) -> bool {
     *w == What::Start && st.cfg.search.start_at == StartAt::Middle
 }
 pub fn in_the_middle(w: &What) -> bool {
-    matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher | What::Find)
+    matches!(w, What::Welcome(_) | What::Switcher | What::Find)
 }
 /// Those of them that stay when somebody clicks beside them.
 pub fn stays(w: &What) -> bool {
@@ -283,19 +284,22 @@ pub struct Overlay {
     hide_at: Option<Instant>,
     /// The showing window is gone from the screen.
     out: bool,
+    /// Not a screen, but the inside of a window, see `framed`.
+    framed: bool,
 }
 
 impl Overlay {
     /// `covered`: something is full screen there, so it starts out of sight. `game`: as after `vanish`.
     pub fn new(gfx: &Rc<Gfx>, st: &State, m: &Monitor, covered: bool, game: bool) -> Result<Overlay> {
         let (show, input) = win::pair(m.x, m.y, m.w, m.h)?;
-        Self::inside(gfx, st, m, show, input, covered, game).inspect_err(|_| {
+        Self::inside(gfx, st, m, show, input, st.cfg.bar.edge, covered, game).inspect_err(|_| {
             win::destroy(input);
             win::destroy(show);
         })
     }
-    fn inside(gfx: &Rc<Gfx>, st: &State, m: &Monitor, show: isize, input: isize, covered: bool, game: bool) -> Result<Overlay> {
-        let (scale, edge) = (m.scale * st.cfg.general.size / 100.0, st.cfg.bar.edge);
+    #[allow(clippy::too_many_arguments)]
+    fn inside(gfx: &Rc<Gfx>, st: &State, m: &Monitor, show: isize, input: isize, edge: Edge, covered: bool, game: bool) -> Result<Overlay> {
+        let scale = m.scale * st.cfg.general.size / 100.0;
         let c = &gfx.compositor;
         // Not the topmost layer: live pictures of windows go above it.
         let target = unsafe { c.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(smooth_platform::util::hwnd(show), false)? };
@@ -364,6 +368,7 @@ impl Overlay {
             guest: 0,
             hide_at: None,
             out: false,
+            framed: false,
         };
         if !covered {
             win::visible(show, true);
@@ -584,6 +589,9 @@ impl Overlay {
 
     /// Bring everything on this screen in line with the state.
     pub fn refresh(&mut self, st: &State, motion: Motion, shown: &Shown, dirty: u32) -> Result<()> {
+        if self.framed {
+            return self.refresh_framed(st, motion, shown, dirty);
+        }
         let sh = self.gfx.shared.clone();
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
@@ -853,19 +861,6 @@ impl Overlay {
         }
         self.mask(st);
         failed
-    }
-
-    /// Take the settings along with the pointer, without a spring. Returns how far from the middle they are now.
-    pub fn move_settings(&mut self, st: &State, motion: Motion, by: (f32, f32)) -> (f32, f32) {
-        let Some(s) = self.sheet.as_mut().filter(|s| matches!(s.what, What::Settings(_))) else { return by };
-        let (r, by) = layout::aside(self.ctx, (s.rect.w, s.rect.h), by);
-        if r != s.rect {
-            let what = s.what.clone();
-            let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
-            let _ = s.update(&cx, &what, r, 0, None);
-            self.mask(st);
-        }
-        by
     }
 
     /// The corner of this screen that a notification shows in now, if it has a card.
@@ -1423,6 +1418,10 @@ impl Overlay {
     /// Cover no more of the screen than what is drawn needs. Whoever lets you pick a window, like the Snipping Tool,
     /// takes the topmost one under the pointer, and would find nothing but ours. Returns when to look again.
     fn fit(&mut self, now: Instant) -> Option<Instant> {
+        // The size of a window is for others to decide.
+        if self.framed {
+            return None;
+        }
         let open = [&self.pop, &self.sheet, &self.menu, &self.note, &self.tip, &self.cargo].into_iter().any(|s| s.is_some())
             || self.bar.iter().any(|b| !matches!(b.1.what, What::Island(_)))
             || !self.leaving.is_empty()
@@ -1533,7 +1532,9 @@ impl Drop for Overlay {
         crate::uia::forget(self.input);
         crate::drop::refuse(self.input);
         win::destroy(self.input);
-        win::destroy(self.show);
+        if self.show != self.input {
+            win::destroy(self.show);
+        }
     }
 }
 

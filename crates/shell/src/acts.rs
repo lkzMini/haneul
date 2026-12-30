@@ -106,9 +106,10 @@ impl App {
             self.close_menu();
         }
         let a = self.st.follow(a);
+        let Some(a) = self.window_act(a, at) else { return };
         let done = chosen && brings_nothing(&a);
         match a {
-            Act::None | Act::Slide(_) => {}
+            Act::None | Act::Slide(_) | Act::Frame(_) => {}
             Act::Open(What::Menu(m)) => {
                 let mut point = (at.x, at.y);
                 // A menu of the bar has nothing to do with the panel that is open next to it.

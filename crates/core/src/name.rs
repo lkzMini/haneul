@@ -11,6 +11,9 @@ pub const LAUNCHER_URL: &str = "https://github.com/laroping/smooth-desktop";
 
 /// Texts this fork has added. They are in English and Spanish, and other languages show the English one.
 pub const OWN_TEXTS: &[&str] = &[
+    "Minimize",
+    "Maximize",
+    "Restore",
     "Opens the Start menu of Windows",
     "Launcher",
     "Top hit",

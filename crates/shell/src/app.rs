@@ -9,6 +9,7 @@ use crate::surface::{Place, Poke, LEAP};
 use crate::ui::g;
 use crate::views::{self, bar, topic};
 use crate::win::{self, Call, Ev};
+use crate::window::WINDOW;
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::blink::{Blinks, REST};
@@ -187,6 +188,8 @@ pub struct Unsaved {
     pub stash: bool,
     pub screen: bool,
     pub habits: bool,
+    /// Where the window of the settings is.
+    pub window: bool,
 }
 
 /// Something is being started. Until its window comes, the keyboard stays where it was, and that may be
@@ -402,6 +405,9 @@ pub struct App {
     devices: Devices,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
+    /// The window of the settings while it is open, and where it goes; see `window`.
+    pub desk: Option<Box<crate::window::Desk>>,
+    pub kept: Option<smooth_core::window::Kept>,
     quit: bool,
 }
 
@@ -561,6 +567,8 @@ impl App {
             config_at,
             devices: Devices { watched: false, fresh: false, next: Instant::now() },
             pins_were: vec![],
+            desk: None,
+            kept: None,
             quit: false,
         };
         a.tidy();
@@ -634,14 +642,19 @@ impl App {
             let next = self.settle();
             // The compositor sends what was changed from inside `GetMessageW`. Waiting in any
             // other way, however similar, leaves its changes lying around until something else happens.
+            // A copy, as nothing touches the program itself while it is lent.
+            let host = self.host;
+            let me: *mut App = self;
+            let mut quit = false;
             unsafe {
                 let mut m = MSG::default();
+                crate::frame::lend(me);
                 let due = next.is_some_and(|t| t <= Instant::now());
                 if !due {
                     let ms = next.map_or(60_000, |t| t.saturating_duration_since(Instant::now()).as_millis().min(60_000) as u32 + 1);
-                    SetTimer(Some(util::hwnd(self.host)), 1, ms, None);
+                    SetTimer(Some(util::hwnd(host)), 1, ms, None);
                     if !GetMessageW(&mut m, None, 0, 0).as_bool() {
-                        self.quit = true;
+                        quit = true;
                     }
                     // Without this the key that wakes us up types nothing.
                     let _ = TranslateMessage(&m);
@@ -649,27 +662,39 @@ impl App {
                 }
                 while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
                     if m.message == WM_QUIT {
-                        self.quit = true;
+                        quit = true;
                     }
                     let _ = TranslateMessage(&m);
                     DispatchMessageW(&m);
                 }
+                crate::frame::lend(std::ptr::null_mut());
             }
-            while let Some(e) = win::next() {
-                self.event(e);
-            }
-            self.link.awake();
-            while let Ok(m) = self.rx.try_recv() {
-                self.message(m);
-            }
-            let now = Instant::now();
-            let due: Vec<Tick> = self.timers.iter().filter(|t| t.1 <= now).map(|t| t.0).collect();
-            for t in due {
-                self.cancel(t);
-                self.tick(t);
-            }
+            self.quit |= quit;
+            self.work();
         }
         self.leave();
+    }
+    /// Hear what happened and do what is due.
+    fn work(&mut self) {
+        while let Some(e) = win::next() {
+            self.event(e);
+        }
+        self.link.awake();
+        while let Ok(m) = self.rx.try_recv() {
+            self.message(m);
+        }
+        let now = Instant::now();
+        let due: Vec<Tick> = self.timers.iter().filter(|t| t.1 <= now).map(|t| t.0).collect();
+        for t in due {
+            self.cancel(t);
+            self.tick(t);
+        }
+    }
+    /// Once around while Windows moves a window of ours and `main_loop` has to wait. `false` when the program is to end.
+    pub fn turn(&mut self) -> bool {
+        self.work();
+        self.settle();
+        !self.quit
     }
 
     /// Repaint what changed and find out when something happens next.
@@ -696,9 +721,10 @@ impl App {
                 next = Some(next.map_or(t, |n| n.min(t)));
             }
         }
+        let window = self.tick_window(now);
         // Scrolling paints on its own, without a refresh.
         self.fetch();
-        self.timers.iter().map(|t| t.1).chain(next).min()
+        self.timers.iter().map(|t| t.1).chain(next).chain(window).min()
     }
 
     /// The pill of an upright bar says in full what has just begun, before it goes on in short.
@@ -716,6 +742,7 @@ impl App {
         for s in &mut self.screens {
             failed |= s.refresh(&self.st, self.motion, &self.shown, dirty).is_err();
         }
+        failed |= !self.paint_window(dirty);
         // The graphics device can be taken away at any time: a driver update, a crash, sleep.
         if failed && self.gfx.recover() {
             for s in &mut self.screens {
@@ -726,6 +753,7 @@ impl App {
             for s in &mut self.screens {
                 failed |= s.refresh(&self.st, self.motion, &self.shown, topic::ALL).is_err();
             }
+            failed |= !self.paint_window(topic::ALL);
         }
         if !failed {
             // Others may have been painted while the one that failed was not asked.
@@ -978,7 +1006,10 @@ impl App {
                 }
             }
             Tick::Level => self.level(),
-            Tick::Rested => crate::uia::publish(self),
+            Tick::Rested => {
+                self.inside(|a| crate::uia::publish(a));
+                crate::uia::publish(self)
+            }
             Tick::Windows => {
                 self.windows();
                 self.look_around();
@@ -1010,7 +1041,10 @@ impl App {
                 self.after(Tick::Look, self.pause());
             }
             Tick::Cover => taskbar::cover_again(),
-            Tick::Tip => self.show_tip(),
+            Tick::Tip => {
+                self.inside(App::show_tip);
+                self.show_tip()
+            }
             Tick::Peek => self.peek_now(),
             Tick::Line => self.dirty |= topic::MEDIA,
             Tick::Lyrics => self.ask_lyrics(),
@@ -1035,7 +1069,10 @@ impl App {
                     self.look_around();
                 }
             }
-            Tick::Hold => self.finger_held(),
+            Tick::Hold => {
+                self.inside(App::finger_held);
+                self.finger_held()
+            }
             Tick::Hop => self.hop(),
             Tick::Switcher => self.open_switcher(),
             Tick::Apps => {
@@ -1104,7 +1141,8 @@ impl App {
             }
             Tick::Limits => {
                 let by = match self.panel() {
-                    Some(What::Widget(Island::Ai) | What::Settings(Page::Ai)) => Audience::Panel,
+                    Some(What::Widget(Island::Ai)) => Audience::Panel,
+                    _ if self.settings_page() == Some(Page::Ai) => Audience::Panel,
                     _ if self.shows(|i| i == Island::Ai) => Audience::Bar,
                     _ => Audience::Nobody,
                 };
@@ -1121,7 +1159,7 @@ impl App {
             Tick::Reread => self.reread(),
             Tick::Restyle => self.restyle(),
             // Everything is built anew for another size, which would pull a slider from under the pointer.
-            Tick::Settled if matches!(self.grab, crate::input::Grab::Slide(..)) => self.after(Tick::Settled, 300),
+            Tick::Settled if self.sliding() => self.after(Tick::Settled, 300),
             Tick::Settled => {
                 if let Some(size) = self.st.size.take() {
                     self.set(|c| c.general.size = size);
@@ -1135,7 +1173,7 @@ impl App {
             Tick::Rooms => self.rooms.follow(),
             Tick::Drives => self.look_for_drives(),
             Tick::Trim => {
-                if self.shown.panel.is_none() {
+                if self.shown.panel.is_none() && self.desk.is_none() {
                     self.thin_out();
                     self.gfx.trim();
                     util::give_back();
@@ -1170,6 +1208,7 @@ impl App {
     // What the system says.
 
     fn event(&mut self, e: Ev) {
+        let Some(e) = self.window_event(e) else { return };
         match e {
             Ev::Active(h, on) => {
                 if !self.screens.iter().any(|s| s.input == h) {
@@ -1193,7 +1232,7 @@ impl App {
                     if here(&self.shown.menu) {
                         self.close_menu();
                     }
-                    if matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_))) {
+                    if matches!(self.panel(), Some(What::Welcome(_))) {
                         // What is typed now goes elsewhere.
                         self.set_field(None);
                     }
@@ -1997,6 +2036,10 @@ impl App {
     fn solid(&self) -> bool {
         !self.st.look.transparency || self.st.contrast.is_some() || self.st.cfg.look.glass == Glass::Solid
     }
+    /// Whether the window of the settings is not seen through.
+    pub fn plain_window(&self) -> bool {
+        self.solid() || self.wallpaper_glass()
+    }
     fn wallpaper_glass(&self) -> bool {
         self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && (!util::live_glass() || self.st.saving()))
     }
@@ -2007,6 +2050,7 @@ impl App {
             let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
             let _ = s.restyle(&self.st, self.motion, solid, wall);
         }
+        self.restyle_window();
         self.dirty = topic::ALL;
     }
     pub fn wallpaper(&self) {
@@ -2047,6 +2091,7 @@ impl App {
         self.st.monitor = self.screens.first().map_or(0, |s| s.m.id);
         self.st.main = self.st.monitor;
         self.st.bars = self.screens.iter().map(|s| s.m.id).collect();
+        self.st.sizes = self.screens.iter().map(|s| (s.m.id, s.ctx.w, s.ctx.h)).collect();
         // The one that told may be gone.
         self.st.told_on = None;
         let px = if self.screens.iter().any(|s| s.scale > 1.55) { 96 } else { 64 };
@@ -2113,6 +2158,8 @@ impl App {
                 taskbar::give_back(Duration::ZERO);
             }
         }
+        // Another size of the interface is one for the settings too. Their window stays where it is.
+        self.window_placed();
         self.wallpaper();
         self.look_around();
     }
@@ -2512,10 +2559,6 @@ impl App {
         if self.game || changed || moved {
             self.leave_to_game();
         }
-        // The settings stay open next to other windows, but not on top of a video.
-        if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && self.covered.contains(&p.monitor) && wins::fullscreen(front) == Some(p.monitor)) {
-            self.close(false);
-        }
         self.aside();
     }
     /// Show as much of the bar on each screen as is wanted there.
@@ -2650,6 +2693,9 @@ impl App {
 
     /// Open a panel. `from`: what it belongs to; found out when not given.
     pub fn open(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>) {
+        if let What::Settings(p) = what {
+            return self.open_settings(p);
+        }
         if matches!(self.grab, crate::input::Grab::Start { .. }) {
             win::capture(None);
             self.let_go();
@@ -2700,8 +2746,7 @@ impl App {
             }
             self.switch_cursor = matches!(what, What::Switcher).then(|| self.pointer());
         }
-        // Choosing the page that is there already ends a search for a setting.
-        if fresh || was || matches!(what, What::Settings(_)) {
+        if fresh || was {
             self.prepare(&what);
         }
         self.dirty |= topic::VIEW;
@@ -2819,21 +2864,27 @@ impl App {
                 self.st.top.clear();
                 self.later(Tick::Stats, 0);
             }
-            What::Settings(_) => {
-                self.st.drafts.remove(&Field::Find);
-                let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github)] {
-                    self.st.drafts.insert(f, TextBox::new(t));
-                }
-                self.prepare_clocks();
-                self.st.autostart = crate::install::autostart();
-                self.st.claude_ready = crate::install::claude_ready();
-            }
             _ => {}
         }
     }
+    pub fn prepare_settings(&mut self) {
+        self.st.drafts.remove(&Field::Find);
+        let c = &self.st.cfg;
+        for (f, t) in [(Field::Name, &c.general.name), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github)] {
+            self.st.drafts.insert(f, TextBox::new(t));
+        }
+        self.prepare_clocks();
+        self.st.autostart = crate::install::autostart();
+        self.st.claude_ready = crate::install::claude_ready();
+    }
     /// Close what is open. `back`: return the keyboard to whoever had it.
     pub fn close(&mut self, back: bool) {
+        if self.within() {
+            // Escape leaves a menu or a field, but a window stays.
+            self.close_menu();
+            self.show_focus(None);
+            return self.set_field(None);
+        }
         self.end_peek();
         if matches!(self.grab, crate::input::Grab::Start { .. }) {
             win::capture(None);
@@ -2853,7 +2904,6 @@ impl App {
         self.set_field(None);
         self.st.start_folder = None;
         self.forget_password();
-        self.st.only = None;
         if matches!(p.what, What::Welcome(_)) && !self.st.cfg.general.welcomed {
             self.set(|c| c.general.welcomed = true);
         }
@@ -3408,6 +3458,9 @@ impl App {
     }
     /// Apart from `set`, or the program would hold a copy of all this for every one of its callers.
     fn changed(&mut self, was: Config) {
+        if self.within() {
+            return self.outside(|a| a.changed(was));
+        }
         self.st.cfg.repair();
         let now = self.st.cfg.clone();
         if was == now {
@@ -3428,7 +3481,7 @@ impl App {
         if was.general.size != now.general.size || was.bar.edge != now.bar.edge || self.with_bar(&was) != self.with_bar(&now) {
             let open = self.shown.panel.clone();
             self.start_over();
-            // Stay in the settings while trying things out.
+            // Stay in what is open while trying things out.
             if let Some(p) = open {
                 self.open(p.what, Some(p.monitor), None);
             }
@@ -3593,6 +3646,9 @@ impl App {
         if u.habits {
             ok &= to.save(file(HABITS), &st.habits).is_ok();
         }
+        if let Some(k) = self.kept.as_ref().filter(|_| u.window) {
+            ok &= to.save(file(WINDOW), k).is_ok();
+        }
         if !ok {
             // The disk may be full or busy; what is not written yet is not forgotten.
             self.unsaved = u;
@@ -3609,6 +3665,7 @@ impl App {
             Some(STASH) => u.stash = true,
             Some(SCREEN) => u.screen = true,
             Some(HABITS) => u.habits = true,
+            Some(WINDOW) => u.window = true,
             _ => return,
         }
         self.after(Tick::Save, 30_000);
@@ -3624,6 +3681,7 @@ impl App {
     }
     fn leave(&mut self) {
         self.end_peek();
+        self.close_settings();
         wins::let_banner();
         // From now on nobody is told that this copy is running, so another one can take its place.
         win::destroy(self.host);

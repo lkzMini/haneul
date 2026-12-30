@@ -43,6 +43,7 @@ pub mod toast;
 pub mod tray_menu;
 pub mod usage;
 pub mod wheel;
+pub mod window;
 pub mod window_groups;
 pub mod world_clocks;
 

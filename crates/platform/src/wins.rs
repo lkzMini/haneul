@@ -329,7 +329,7 @@ pub fn follow(rooms: &[(isize, Sides, Sides)]) {
         unsafe {
             let mut r = RECT::default();
             let filled = IsWindowVisible(h).as_bool() && IsZoomed(h).as_bool() && !IsIconic(h).as_bool();
-            if !filled || pid(h) == GetCurrentProcessId() || GetWindowRect(h, &mut r).is_err() || fullscreen(h.0 as isize).is_some() {
+            if !filled || GetWindowRect(h, &mut r).is_err() || fullscreen(h.0 as isize).is_some() {
                 continue;
             }
             let monitor = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);

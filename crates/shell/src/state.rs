@@ -258,6 +258,8 @@ pub enum Act {
     Open(What),
     Toggle(What),
     Close,
+    /// Minimise or maximise the window it is in.
+    Frame(crate::ui::Decor),
     App(String),
     /// Go to that second of the song.
     Seek(f64),
@@ -781,8 +783,10 @@ pub struct State {
     pub autostart: bool,
     /// This is the copy that `--install` made.
     pub installed: bool,
-    /// How far the settings were moved from the middle of the screen.
-    pub settings_at: (f32, f32),
+    /// The window of the settings is maximised.
+    pub zoomed: bool,
+    /// The screens with a bar, in units of the interface.
+    pub sizes: Vec<(isize, f32, f32)>,
 }
 
 /// A screen, as the settings list it.
@@ -963,7 +967,8 @@ impl State {
             claude_ready: false,
             autostart: false,
             installed: false,
-            settings_at: (0.0, 0.0),
+            zoomed: false,
+            sizes: vec![],
         }
     }
     /// Whether things move, or are where they belong at once.

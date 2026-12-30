@@ -16,6 +16,9 @@ use std::rc::Rc;
 
 pub const W: f32 = 880.0;
 pub const H: f32 = 620.0;
+/// The smallest size, and how high the title bar is.
+pub const LEAST: (f32, f32) = (760.0, 520.0);
+pub const HEAD: f32 = 58.0;
 const NAV: f32 = 216.0;
 const ROW_PAD: f32 = 16.0;
 const ROW_RADIUS: f32 = 14.0;
@@ -70,6 +73,12 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let mut a = a.inset(26.0, 16.0);
     let mut head = a.cut_top(42.0);
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
+    let (size, how) = if ui.st.zoomed { (g::RESTORE, tr("Restore")) } else { (g::MAXIMIZE, tr("Maximize")) };
+    for (glyph, words, d) in [(size, how, Decor::Maximize), (g::MINIMIZE, tr("Minimize"), Decor::Minimize)] {
+        let r = head.cut_right(34.0).center(32.0, 32.0);
+        ui.p.icon(glyph, r, 11.0, c.dim);
+        ui.spot(r, words, 16.0, Act::Frame(d)).tip = Some(words.into());
+    }
     ui.text(if finding { tr("Find a setting") } else { page(p).1 }, head, 20.0, 600, c.text);
     a.cut_top(8.0);
     // Measure the page by laying it out without painting.
@@ -83,6 +92,13 @@ pub fn draw(ui: &mut Ui, p: Page) {
 pub fn body(ui: &mut Ui, p: Page) {
     let a = ui.p.area();
     fill(ui, a, false, p);
+}
+
+/// The screen the window is on, or the first one with a bar.
+fn whole(ui: &Ui) -> Ctx {
+    let all = &ui.st.sizes;
+    let on = all.iter().find(|s| s.0 == ui.ctx.monitor).or(all.first());
+    on.map_or(ui.ctx, |&(monitor, w, h)| Ctx { monitor, w, h, ..ui.ctx })
 }
 
 /// Whether something is looked for, instead of a page being shown.
@@ -186,7 +202,7 @@ impl List<'_, '_, '_> {
     /// What to say about an island on the screen the settings are on: nothing, or that it has no room there.
     fn room(&mut self, i: Island) -> &'static str {
         let ui = &self.ui;
-        self.warn = self.lost.get_or_insert_with(|| crate::layout::no_room(ui.st, ui.p.shared(), ui.ctx)).contains(&i);
+        self.warn = self.lost.get_or_insert_with(|| crate::layout::no_room(ui.st, ui.p.shared(), whole(ui))).contains(&i);
         if self.warn {
             tr("Not enough room on this screen")
         } else {
