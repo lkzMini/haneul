@@ -77,6 +77,22 @@ function Get-ScratchScopes {
     @{ kind = 'subkeys'; path = "$ScratchKey\Subs"; pattern = 'smooth\.exe$' }
 }
 
+# For test-files.ps1. Nothing outside a folder of that test in the temporary folder.
+function Assert-ScratchPath([string]$Path) {
+    $top = [IO.Path]::GetFullPath((Join-Path ([IO.Path]::GetTempPath()) 'haneul-test-'))
+    $full = [IO.Path]::GetFullPath($Path)
+    if (-not $full.StartsWith($top, [StringComparison]::OrdinalIgnoreCase) -or $full.Substring($top.Length) -notmatch '^[0-9a-f]{32}(\\|$)') { throw "Not in a scratch folder: $Path" }
+}
+function Get-ScratchFileScopes([string]$Folder) {
+    Assert-ScratchPath $Folder
+    @{ kind = 'folder'; path = "$Folder\data" }
+    @{ kind = 'folder'; path = "$Folder\absent-folder" }
+    @{ kind = 'file'; path = "$Folder\one.lnk" }
+    @{ kind = 'file'; path = "$Folder\absent.lnk" }
+    @{ kind = 'files'; path = "$Folder\themes"; pattern = '^Transcoded' }
+    foreach ($n in 'changed', 'removed', 'added', 'nofile', 'nofile-shared', 'gone') { @{ kind = 'json'; path = "$Folder\json\$n.json"; member = 'statusLine' } }
+}
+
 # --- Reading -----------------------------------------------------------------------------------------------------
 function Open-Key([string]$Path) { [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($Path, $false) }
 function Test-Key([string]$Path) { $k = Open-Key $Path; if ($k) { $k.Close(); $true } else { $false } }
@@ -333,6 +349,11 @@ function Read-Snapshot([string]$Path) {
     if ($doc.set -eq 'scratch') {
         $paths = @($doc.scopes | ForEach-Object { if ('value', 'match', 'tree', 'subkeys' -notcontains $_.kind) { throw 'A scratch snapshot holds registry items only' }; $_.path }) + @($s.keys.Keys) + @($s.absent.Keys) + @($s.values.Values | ForEach-Object { $_.path })
         if ($paths | Where-Object { "$_\" -notlike "$ScratchKey\*" }) { throw 'A scratch snapshot must stay inside the scratch key' }
+    }
+    if ($doc.set -eq 'scratch-files') {
+        if ($s.values.Count + $s.keys.Count + $s.absent.Count + $s.live.Count) { throw 'A scratch file snapshot holds files only' }
+        foreach ($c in $doc.scopes) { if ('folder', 'file', 'files', 'json' -notcontains $c.kind) { throw 'A scratch file snapshot holds files only' }; Assert-ScratchPath $c.path }
+        foreach ($p in @($s.files.Keys) + @($s.dirs.Keys) + @($s.json.Values | ForEach-Object { $_.path })) { Assert-ScratchPath $p }
     }
     @{ path = $Path; set = $doc.set; taken = $doc.taken; scopes = @($doc.scopes); state = $s }
 }

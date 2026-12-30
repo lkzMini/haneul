@@ -33,7 +33,7 @@ if (-not $Snapshot) {
     $Snapshot = $all[-1].FullName
 }
 $snap = Read-Snapshot (Resolve-Path -LiteralPath $Snapshot).ProviderPath
-if ($snap.set -ne 'scratch') { Assert-NotRunning }
+if ($snap.set -notlike 'scratch*') { Assert-NotRunning }
 "Snapshot: $($snap.path)"
 "Taken:    $($snap.taken) (UTC)"
 
@@ -71,12 +71,22 @@ function Remove-ToBin([string]$Path, [bool]$Folder) {
     else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($Path, 'OnlyErrorDialogs', 'SendToRecycleBin') }
 }
 # Written beside it and then swapped in, so that there is never half a file.
-function Write-Whole([string]$Path, [byte[]]$Bytes) {
+function Write-Whole([string]$Path, [byte[]]$Bytes, $Written) {
     $tmp = "$Path.haneul-restore.tmp"
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Path))
-    [IO.File]::WriteAllBytes($tmp, $Bytes)
-    try { if ([IO.File]::Exists($Path)) { [IO.File]::Replace($tmp, $Path, [NullString]::Value) } else { [IO.File]::Move($tmp, $Path) } }
-    catch { [IO.File]::Delete($tmp); throw }
+    $there = [IO.File]::Exists($Path)
+    $was = if ($there) { [IO.File]::GetAttributes($Path) } else { $null }
+    # Windows does not let a read-only file be replaced. It is read-only again afterwards, also when this fails.
+    $locked = $there -and ($was -band [IO.FileAttributes]::ReadOnly)
+    try {
+        [IO.File]::WriteAllBytes($tmp, $Bytes)
+        if ($locked) { [IO.File]::SetAttributes($Path, ($was -band -bnot [IO.FileAttributes]::ReadOnly)) }
+        if ($there) { [IO.File]::Replace($tmp, $Path, [NullString]::Value) } else { [IO.File]::Move($tmp, $Path) }
+        if ($Written) { [IO.File]::SetLastWriteTimeUtc($Path, $Written) }
+    } finally {
+        if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) }
+        if ($locked) { [IO.File]::SetAttributes($Path, $was) }
+    }
 }
 function Restore-Json($Was) {
     $have = if ([IO.File]::Exists($Was.path)) { Read-JsonText $Was.path } else { @{ bom = $false; text = '' } }
@@ -94,8 +104,8 @@ function Repair-Difference($d) {
         'file' {
             if ($d.How -eq 'Added') { Remove-ToBin $d.Id $false }
             else {
-                Write-Whole $d.Id ([IO.File]::ReadAllBytes((Join-Path $snap.path "files\$($d.Was.sha256)")))
-                [IO.File]::SetLastWriteTimeUtc($d.Id, (New-Object DateTime([long]$d.Was.written, [DateTimeKind]::Utc)))
+                $written = New-Object DateTime([long]$d.Was.written, [DateTimeKind]::Utc)
+                Write-Whole $d.Id ([IO.File]::ReadAllBytes((Join-Path $snap.path "files\$($d.Was.sha256)"))) $written
             }
         }
         'json' { Restore-Json $d.Was }
@@ -124,7 +134,7 @@ if ($live.Count) { Start-Sleep -Milliseconds 1500 }
 foreach ($d in $rest) { Invoke-Repair $d }
 $touched = @($differences | Where-Object { $_.What -eq 'value' } | ForEach-Object { $_.Id })
 if ($touched -match 'Themes\\|Windows\\DWM|Explorer\\Accent') { [Haneul.Live]::TellColours() }
-if ($snap.set -ne 'scratch') { Start-Sleep -Milliseconds 1000 }
+if ($snap.set -notlike 'scratch*') { Start-Sleep -Milliseconds 1000 }
 
 $left = @(Compare-State $snap.state (Get-State $snap.scopes))
 ''

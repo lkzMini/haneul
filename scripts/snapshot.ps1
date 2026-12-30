@@ -18,7 +18,9 @@ param(
     # Where snapshots are kept. The folder snapshots of this project unless given.
     [string]$Root,
     # For test-roundtrip.ps1: look at the scratch key HKCU\Software\HaneulTest and at nothing else.
-    [switch]$ScratchTest
+    [switch]$ScratchTest,
+    # For test-files.ps1: look at this folder of the test and at nothing else.
+    [string]$ScratchFolder
 )
 trap { [Console]::Error.WriteLine("snapshot: $_"); exit 1 }
 . (Join-Path $PSScriptRoot 'lib\state.ps1')
@@ -29,6 +31,9 @@ if (-not $Root) { $Root = Join-Path (Split-Path -Parent $PSScriptRoot) 'snapshot
 if ($ScratchTest) {
     $set = 'scratch'
     $scopes = @(Get-ScratchScopes)
+} elseif ($ScratchFolder) {
+    $set = 'scratch-files'
+    $scopes = @(Get-ScratchFileScopes $ScratchFolder)
 } else {
     Assert-NotRunning
     $set = 'real'
