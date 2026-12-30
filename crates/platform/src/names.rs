@@ -22,8 +22,6 @@ pub const HOME: &str = "HANEUL_HOME";
 pub const SCREEN: &str = "HANEUL_SCREEN";
 pub const TEST: &str = "HANEUL_TEST";
 pub const CRASHES: &str = "HANEUL_CRASHES";
-/// If it is set, `ctrl-win.txt` in the data folder says what became of Ctrl+Win.
-pub const LOG: &str = "HANEUL_CTRL_WIN_LOG";
 
 // Window classes, messages and marks on windows.
 pub const SHELL: PCWSTR = w!("HaneulShell");

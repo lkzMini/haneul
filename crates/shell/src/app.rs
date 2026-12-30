@@ -1150,7 +1150,7 @@ impl App {
             }
             Tick::TrayMenu => self.tray_foreground(true),
             Tick::Start => self.replace_start(),
-            Tick::Theirs => self.open_theirs(),
+            Tick::Theirs => self.look_at_theirs(),
             Tick::Answer => {
                 if let Some((id, _)) = self.unanswered.take().filter(|u| u.1 == wins::foreground()) {
                     self.bring_any(&id);

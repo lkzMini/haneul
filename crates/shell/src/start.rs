@@ -14,8 +14,10 @@ const JUST_NOW: Duration = Duration::from_millis(500);
 const TRIES: u32 = 15;
 /// How long theirs may take to come when it was asked for.
 const ON_ITS_WAY: Duration = Duration::from_secs(3);
-/// The keys that asked for it are let go by then.
-const LET_GO: Duration = Duration::from_millis(500);
+/// It takes a while to go, and in that time the command to close it would open it again.
+const GOING: Duration = Duration::from_millis(300);
+/// So long to look whether one that was opened by mistake still comes.
+const LATE: Duration = Duration::from_millis(1000);
 
 /// What comes after theirs is gone.
 struct Next {
@@ -32,8 +34,8 @@ pub struct Theirs {
     went: Option<(Instant, Duration)>,
     next: Option<Next>,
     tries: u32,
-    /// Ctrl+Win was pressed, and theirs opens as soon as no key is down.
-    asked: Option<Instant>,
+    /// Ctrl+Win became another shortcut after theirs was opened: since when it has to go, and when it was last told to.
+    unwanted: Option<(Instant, Option<Instant>)>,
     /// When it was opened because somebody asked for it, and whether it has come.
     wanted: Option<(Instant, bool)>,
 }
@@ -50,6 +52,19 @@ impl Theirs {
             self.wanted = None;
         }
         false
+    }
+    /// Whether to close the one that was opened by mistake now. `None` once that is settled. A shortcut may close it as well.
+    fn goes(&mut self, open: bool, now: Instant) -> Option<bool> {
+        let (since, told) = self.unwanted?;
+        let quiet = told.is_none_or(|t| now.duration_since(t) >= GOING);
+        if now.duration_since(since) >= 2 * LATE || !open && quiet && (told.is_some() || now.duration_since(since) >= LATE) {
+            (self.unwanted, self.wanted) = (None, None);
+            return None;
+        }
+        if open && quiet {
+            self.unwanted = Some((since, Some(now)));
+        }
+        Some(open && quiet)
     }
     pub fn opened(&mut self) {
         self.wanted = None;
@@ -69,30 +84,27 @@ fn meant_to_close(ours: Option<Duration>) -> bool {
 }
 
 impl App {
-    /// Ctrl+Win was pressed.
+    /// Ctrl+Win was pressed: open the Start menu of Windows, or close it if it is open.
     pub fn ask_for_theirs(&mut self) {
-        self.theirs.asked = Some(Instant::now());
-        self.open_theirs();
-    }
-    /// Open the Start menu of Windows, or close it if it is open. With a key still down it would be another shortcut.
-    pub fn open_theirs(&mut self) {
-        let Some(since) = self.theirs.asked.take() else {
-            // Only for the log: what became of it.
-            return keys::log(&format!("a moment later: open {}, in front {}", wins::start_open(), wins::start_host(wins::foreground())));
-        };
-        if self.run.trial || self.run.hands_off || self.playing || since.elapsed() > LET_GO {
-            return keys::log(&format!("given up after {} ms, game {}", since.elapsed().as_millis(), self.playing));
-        }
-        if keys::busy() {
-            self.theirs.asked = Some(since);
-            return self.after(Tick::Theirs, 10);
+        if self.run.trial || self.run.hands_off || self.playing {
+            return;
         }
         self.close(false);
-        self.theirs.wanted = (!wins::start_open()).then(|| (Instant::now(), false));
-        let sent = taskbar::open_start();
-        if keys::logs() {
-            keys::log(&format!("taken, open before {}, Windows took Ctrl+Esc {sent}", self.theirs.wanted.is_none()));
-            self.after(Tick::Theirs, 700);
+        // One that is open is there because it was wanted, until it is gone.
+        (self.theirs.unwanted, self.theirs.wanted) = (None, Some((Instant::now(), wins::start_open())));
+        keys::open_windows_start();
+    }
+    /// It was another shortcut after all.
+    pub fn take_theirs_back(&mut self) {
+        self.theirs.unwanted = Some((Instant::now(), None));
+        self.look_at_theirs();
+    }
+    pub fn look_at_theirs(&mut self) {
+        if let Some(close) = self.theirs.goes(wins::start_open(), Instant::now()) {
+            if close {
+                taskbar::close_start();
+            }
+            self.later(Tick::Theirs, 40);
         }
     }
     /// Another window came to the front, or it is time for another look.
@@ -103,7 +115,7 @@ impl App {
             let there = wins::start_host(wins::foreground()) || wins::start_open();
             self.theirs.is_wanted(there)
         };
-        if self.run.trial || self.run.hands_off || welcome || wanted || self.theirs.next.is_none() && !wins::start_host(wins::foreground()) {
+        if self.run.trial || self.run.hands_off || welcome || wanted || self.theirs.unwanted.is_some() || self.theirs.next.is_none() && !wins::start_host(wins::foreground()) {
             self.theirs.tries = 0;
             return;
         }
@@ -148,6 +160,25 @@ mod tests {
         t.wanted = Some((Instant::now(), true));
         t.opened();
         assert!(!t.is_wanted(true));
+    }
+    #[test]
+    fn what_was_opened_by_mistake_goes_once() {
+        let (mut t, start) = (Theirs::default(), Instant::now());
+        let at = |ms| start + Duration::from_millis(ms);
+        assert_eq!(t.goes(true, start), None, "nobody wants it to go");
+        // It comes a moment later, and takes another to go. Told twice, it would open again.
+        t.unwanted = Some((start, None));
+        let seen = [(0, false, false), (80, true, true), (120, true, false), (300, true, false), (340, false, false)];
+        assert!(seen.iter().all(|(ms, open, close)| t.goes(*open, at(*ms)) == Some(*close)));
+        assert!(t.goes(false, at(380)).is_none() && t.unwanted.is_none());
+        // The shortcut had closed it at the same moment, so it was opened again.
+        t.unwanted = Some((start, None));
+        assert_eq!([(0, true), (40, false), (200, true), (300, true)].map(|(ms, open)| t.goes(open, at(ms))), [Some(true), Some(false), Some(false), Some(true)]);
+        // It never comes, or never goes.
+        t.unwanted = Some((start, None));
+        assert_eq!([(900, false), (1000, false)].map(|(ms, open)| t.goes(open, at(ms))), [Some(false), None]);
+        t.unwanted = Some((start, None));
+        assert_eq!(t.goes(true, at(2000)), None);
     }
     #[test]
     fn the_key_opens_ours_and_closes_it_again() {

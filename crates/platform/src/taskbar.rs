@@ -64,18 +64,20 @@ pub fn close_start() {
     }
 }
 /// Open the Start menu of Windows. A hidden taskbar may be deaf to the command, so the keys come first. Never both: the second
-/// would close it again. Says whether Windows took the keys.
-pub fn open_start() -> bool {
-    if !crate::keys::busy() && crate::keys::ctrl_esc() {
-        return true;
+/// would close it again.
+pub fn open_start() {
+    if crate::keys::busy() || !crate::keys::ctrl_esc() {
+        ask_start();
     }
+}
+/// The same without any keys.
+pub(crate) fn ask_start() {
     if let Some(b) = explorer_bars().first() {
         let mut explorer = 0;
         unsafe { GetWindowThreadProcessId(*b, Some(&mut explorer)) };
         let _ = unsafe { AllowSetForegroundWindow(explorer) };
         close_start();
     }
-    false
 }
 /// Open the window that runs a command, and bring it to the front. Waits for it, so not for the interface.
 pub fn run_dialog() -> bool {

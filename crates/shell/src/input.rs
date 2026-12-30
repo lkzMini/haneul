@@ -1796,6 +1796,7 @@ impl App {
             Key::Language => self.look_at_keyboard(),
             Key::Win => toggle(self, self.st.start(), true),
             Key::WindowsStart => self.ask_for_theirs(),
+            Key::NotWindowsStart => self.take_theirs_back(),
             Key::System => {
                 let here = self.here();
                 if self.shown.menu.as_ref().is_some_and(|m| m.what == What::Menu(Menu::System) && m.monitor == here) {
