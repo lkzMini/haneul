@@ -38,6 +38,24 @@ if (Test-Key $ScratchKey) { throw "HKCU\$ScratchKey is there already. This test 
 $temp = Join-Path ([IO.Path]::GetTempPath()) "haneul-test-$([Guid]::NewGuid().ToString('N'))"
 [void][IO.Directory]::CreateDirectory($temp)
 try {
+    'What belongs to whom (nothing is read or written)'
+    $cv = 'Software\Microsoft\Windows\CurrentVersion'
+    $scopes = @(Get-RealScopes)
+    function Test-App($What, $Id) { Test-OfApp (New-Difference $What 'Changed' $Id $null $null) $scopes }
+    $folders = @($scopes | Where-Object { $_.kind -eq 'folder' } | ForEach-Object { $_.path })
+    Test 'four folders, of Smooth and of Haneul' ($folders.Count -eq 4 -and @($folders -match 'Haneul$').Count -eq 2)
+    foreach ($app in 'Smooth', 'Haneul') {
+        Test "$app`: startup, installed app, permission, files" ((Test-App 'value' "$cv\Run`n$app") -and (Test-App 'value' "$cv\Explorer\StartupApproved\Run`n$app") -and (Test-App 'value' "$cv\Uninstall\$app`nDisplayName") -and (Test-App 'key' "$cv\Uninstall\$app") -and (Test-App 'key' "$cv\CapabilityAccessManager\ConsentStore\location\NonPackaged\C:#x#$app.exe") -and (Test-App 'file' "$env:LOCALAPPDATA\$app\config.toml") -and (Test-App 'file' "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\$app.lnk"))
+    }
+    Test 'the taskbar and the status line' ((Test-App 'live' 'taskbar.windows') -and (Test-App 'live' 'taskbar.state') -and (Test-App 'json' "x`nstatusLine"))
+    $mine = @(
+        @('live', 'power.plan'), @('live', 'power.mode.mains'), @('value', "$cv\Themes\Personalize`nAppsUseLightTheme"), @('value', "$cv\Themes`nCurrentTheme"),
+        @('value', "Software\Microsoft\Windows\DWM`nAccentColor"), @('value', "$cv\Explorer\Accent`nAccentPalette"), @('value', "Control Panel\Desktop`nWallPaper"),
+        @('value', "$cv\Explorer\StuckRects3`nSettings"), @('value', "$cv\CapabilityAccessManager\ConsentStore\location`nValue"), @('value', "$cv\CapabilityAccessManager\ConsentStore\location\NonPackaged`nValue"), @('value', "$cv\Run`nOther"),
+        @('file', "$env:LOCALAPPDATA\Microsoft\Windows\Themes\Custom.theme"), @('file', "$env:APPDATA\Microsoft\Windows\Themes\TranscodedWallpaper"), @('file', "$env:LOCALAPPDATA\Smoother\x")
+    )
+    Test 'everything else is a setting of Windows' (-not ($mine | Where-Object { Test-App $_[0] $_[1] }))
+
     'JSON (in memory only)'
     $j = "{`r`n  `"a`": [1, {`"statusLine`": 2}],`r`n  `"statusLine`": { `"type`": `"command`", `"command`": `"x \`"}, y`" },`r`n  `"z`": null`r`n}`r`n"
     $raw = [Haneul.Json]::Get($j, 'statusLine')
@@ -77,6 +95,8 @@ try {
     $hkcu.CreateSubKey("$ScratchKey\Tree\EmptyKey").Close()
     Set-Text 'Subs\C:#a#smooth.exe' 'Value' 'Allow'
     Set-Text 'Subs\C:#a#other.exe' 'Value' 'Allow'
+    Set-Text 'Windows\Look' 'Changed' 'dark'
+    Set-Raw 'Windows\Look' 'Deleted' 4 ([BitConverter]::GetBytes([uint32]7))
     $original = Get-Dump
 
     'Snapshot'
@@ -112,6 +132,10 @@ try {
     Set-Text 'Subs\D:#b#smooth.exe' 'Value' 'Deny'
     Set-Text 'Subs\C:#a#smooth.exe' 'Value' 'Deny'
     Set-Text 'Shared' 'Ours' 'added'
+    # My own changes to Windows: only put back when asked for.
+    Set-Text 'Windows\Look' 'Changed' 'light, by me'
+    Remove-Value 'Windows\Look' 'Deleted'
+    Set-Text 'Windows\Look' 'Absent' 'by me'
     # From here on somebody else's: restore has to leave these.
     Set-Text 'Shared' 'Theirs' 'keep'
     Set-Text 'Named' 'Neighbour' 'changed by somebody else'
@@ -128,10 +152,26 @@ try {
     }
     Test 'says nothing of what is not ours' (-not ($text -cmatch 'Neighbour|-> Other|Theirs|other\.exe'))
     Test 'has changed nothing' ((Get-Dump) -ceq $changed)
+    Test 'shows settings of Windows apart' ($text -match '(?s)only with -IncludeWindowsSettings: 3\n.*Windows\\Look -> Changed')
+
+    'When the present state cannot be saved'
+    # Nobody may add a folder there for a moment, so there can be no further snapshot.
+    $everyone = New-Object Security.Principal.SecurityIdentifier('S-1-1-0')
+    $rule = New-Object Security.AccessControl.FileSystemAccessRule($everyone, 'CreateDirectories', 'Deny')
+    $acl = [IO.Directory]::GetAccessControl($temp); $acl.AddAccessRule($rule); [IO.Directory]::SetAccessControl($temp, $acl)
+    try { Invoke-Script 'restore.ps1' @('-Snapshot', $one, '-Apply', '-IncludeWindowsSettings') }
+    finally { $acl = [IO.Directory]::GetAccessControl($temp); [void]$acl.RemoveAccessRule($rule); [IO.Directory]::SetAccessControl($temp, $acl) }
+    Test 'nothing is changed' ($code -eq 1 -and (Get-Dump) -ceq $changed -and -not (Get-ChildItem $temp -Directory -Filter '*before-restore*'))
 
     'Restore'
     Invoke-Script 'restore.ps1' @('-Snapshot', $one, '-Apply')
     Test 'reports success and no difference left' ($code -eq 0 -and "$out" -match 'Differences now: 0')
+    Test 'left alone my settings of Windows' ("$out" -match 'left as they are: 3' -and ([Text.Encoding]::Unicode.GetString([Haneul.Reg]::Read("$ScratchKey\Windows\Look", 'Changed').Data) -match 'by me') -and [Haneul.Reg]::Read("$ScratchKey\Windows\Look", 'Absent') -and -not [Haneul.Reg]::Read("$ScratchKey\Windows\Look", 'Deleted'))
+    Invoke-Script 'restore.ps1' @('-Snapshot', $one, '-Apply')
+    Test 'a second one has nothing to do and saves nothing' ($code -eq 0 -and "$out" -match 'Nothing to put back' -and @(Get-ChildItem $temp -Directory -Filter 'one-before-restore-*').Count -eq 1)
+    Start-Sleep -Milliseconds 1100
+    Invoke-Script 'restore.ps1' @('-Snapshot', $one, '-Apply', '-IncludeWindowsSettings')
+    Test 'puts those back too when asked' ($code -eq 0 -and "$out" -match 'Put back: 3 of 3. Differences now: 0')
     $after = Get-Dump
     # Take the foreign changes back by hand. Then all has to be as at the start, to the last byte of the export.
     Test 'left alone what is not ours' ($after.Contains('"Theirs"="keep"') -and ([regex]::Matches($after, 'changed by somebody else')).Count -eq 2 -and $after.Contains('D:#b#other.exe'))
@@ -146,8 +186,8 @@ try {
     Test 'dry run afterwards finds no difference' ($code -eq 0)
 
     'The state before the restore'
-    $kept = @(Get-ChildItem $temp -Directory -Filter 'one-before-restore-*')
-    Test 'was saved' ($kept.Count -eq 1)
+    $kept = @(Get-ChildItem $temp -Directory -Filter 'one-before-restore-*' | Sort-Object Name)
+    Test 'was saved, each time' ($kept.Count -eq 2)
     Invoke-Script 'restore.ps1' @('-Snapshot', $kept[0].FullName, '-Apply')
     Test 'can be put back too' ($code -eq 0 -and [Haneul.Reg]::Read("$ScratchKey\Named", 'Absent') -and -not [Haneul.Reg]::Read("$ScratchKey\Named", 'Deleted'))
 

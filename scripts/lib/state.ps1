@@ -22,13 +22,12 @@ function Get-RealScopes {
     $night = "$cv\CloudStore\Store\DefaultAccount\Current\default`$windows.data.bluelightreduction.bluelightreductionstate\windows.data.bluelightreduction.bluelightreductionstate"
     $consent = "$cv\CapabilityAccessManager\ConsentStore"
     $claude = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $env:USERPROFILE '.claude' }
-    $data = if ($env:SMOOTH_HOME) { $env:SMOOTH_HOME } else { Join-Path $env:LOCALAPPDATA 'Smooth' }
     $themes = Join-Path $env:APPDATA 'Microsoft\Windows\Themes'
 
     # Starting with Windows, and the entry in Installed apps.
-    @{ kind = 'value'; path = "$cv\Run"; names = @('Smooth') }
-    @{ kind = 'value'; path = "$cv\Explorer\StartupApproved\Run"; names = @('Smooth') }
-    @{ kind = 'tree'; path = "$cv\Uninstall\Smooth" }
+    @{ kind = 'value'; path = "$cv\Run"; names = @('Smooth', 'Haneul') }
+    @{ kind = 'value'; path = "$cv\Explorer\StartupApproved\Run"; names = @('Smooth', 'Haneul') }
+    foreach ($app in 'Smooth', 'Haneul') { @{ kind = 'tree'; path = "$cv\Uninstall\$app" } }
     # Dark mode, transparency, accent colour.
     @{ kind = 'match'; path = "$cv\Themes\Personalize"; pattern = '^' }
     @{ kind = 'value'; path = "$cv\Themes"; names = @('CurrentTheme', 'ColorSetFromTheme', 'WallpaperSetFromTheme') }
@@ -59,11 +58,40 @@ function Get-RealScopes {
     @{ kind = 'live'; name = 'power.mode.mains' }
     @{ kind = 'live'; name = 'power.mode.battery' }
     # Files.
-    @{ kind = 'folder'; path = $data }
-    @{ kind = 'folder'; path = (Join-Path $env:LOCALAPPDATA 'Programs\Smooth') }
-    @{ kind = 'file'; path = (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Smooth.lnk') }
+    foreach ($app in 'Smooth', 'Haneul') {
+        $own = [Environment]::GetEnvironmentVariable("${app}_HOME".ToUpperInvariant())
+        @{ kind = 'folder'; path = $(if ($own) { $own } else { Join-Path $env:LOCALAPPDATA $app }) }
+        @{ kind = 'folder'; path = (Join-Path $env:LOCALAPPDATA "Programs\$app") }
+        @{ kind = 'file'; path = (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$app.lnk") }
+        @{ kind = 'file'; path = (Join-Path $claude "settings.json.before-$($app.ToLowerInvariant())") }
+    }
     @{ kind = 'json'; path = (Join-Path $claude 'settings.json'); member = 'statusLine' }
-    @{ kind = 'file'; path = (Join-Path $claude 'settings.json.before-smooth') }
+}
+
+# Whether a difference is about Smooth or Haneul, or about a setting of Windows that you may have changed yourself.
+# Goes by the item and not by a mark in the snapshot, so it also holds for older snapshots. What is not known to belong
+# to the programs counts as a setting of Windows, and those are only put back when asked for.
+function Test-OfApp($Difference, $Scopes) {
+    $id = $Difference.Id
+    switch ($Difference.What) {
+        # Hiding the taskbar is what these programs do. Its state is what they set.
+        'live' { return $id -like 'taskbar.*' }
+        'json' { return $true }
+        { 'file', 'folder' -contains $_ } {
+            if ($id -match '\\(Smooth|Haneul)\.lnk$|\\settings\.json\.before-(smooth|haneul)$') { return $true }
+            foreach ($s in $Scopes) { if ($s.kind -eq 'folder' -and "$id\".StartsWith("$($s.path)\", [StringComparison]::OrdinalIgnoreCase)) { return $true } }
+            return $false
+        }
+        default {
+            $at = $id.IndexOf("`n")
+            $key = if ($at -ge 0) { $id.Substring(0, $at) } else { $id }
+            $name = if ($at -ge 0) { $id.Substring($at + 1) } else { '' }
+            if ($key -match '\\CurrentVersion\\(Run|Explorer\\StartupApproved\\Run)$') { return 'Smooth', 'Haneul' -contains $name }
+            if ("$key\" -match '\\CurrentVersion\\Uninstall\\(Smooth|Haneul)\\') { return $true }
+            if ($key -match '\\ConsentStore\\[^\\]+\\NonPackaged\\[^\\]*(smooth|haneul)[^\\#]*\.exe(\\|$)') { return $true }
+            return "$key\" -like "$ScratchKey\*" -and "$key\" -notlike "$ScratchKey\Windows\*"
+        }
+    }
 }
 
 # For the round trip of test-roundtrip.ps1. Nothing outside the scratch key.
@@ -75,6 +103,8 @@ function Get-ScratchScopes {
     @{ kind = 'value'; path = "$ScratchKey\AbsentKey\Deep"; names = @('Value') }
     @{ kind = 'value'; path = "$ScratchKey\Shared"; names = @('Ours') }
     @{ kind = 'subkeys'; path = "$ScratchKey\Subs"; pattern = 'smooth\.exe$' }
+    # Stands for the settings of Windows, which are only put back when asked for.
+    @{ kind = 'value'; path = "$ScratchKey\Windows\Look"; names = @('Changed', 'Deleted', 'Absent') }
 }
 
 # For test-files.ps1. Nothing outside a folder of that test in the temporary folder.
@@ -87,8 +117,9 @@ function Get-ScratchFileScopes([string]$Folder) {
     Assert-ScratchPath $Folder
     @{ kind = 'folder'; path = "$Folder\data" }
     @{ kind = 'folder'; path = "$Folder\absent-folder" }
-    @{ kind = 'file'; path = "$Folder\one.lnk" }
-    @{ kind = 'file'; path = "$Folder\absent.lnk" }
+    @{ kind = 'file'; path = "$Folder\Smooth.lnk" }
+    @{ kind = 'file'; path = "$Folder\Haneul.lnk" }
+    @{ kind = 'file'; path = "$Folder\Custom.theme" }
     @{ kind = 'files'; path = "$Folder\themes"; pattern = '^Transcoded' }
     foreach ($n in 'changed', 'removed', 'added', 'nofile', 'nofile-shared', 'gone') { @{ kind = 'json'; path = "$Folder\json\$n.json"; member = 'statusLine' } }
 }
@@ -129,7 +160,7 @@ function Add-Tree($State, [string]$Path) {
 function Add-File($State, [string]$Path) {
     if (-not [IO.File]::Exists($Path)) { return }
     $i = New-Object IO.FileInfo($Path)
-    $State.files[$Path] = @{ path = $Path; sha256 = (Get-Sha $Path); length = $i.Length; written = $i.LastWriteTimeUtc.Ticks.ToString() }
+    $State.files[$Path] = @{ path = $Path; sha256 = (Get-Sha $Path); length = $i.Length; written = $i.LastWriteTimeUtc.Ticks.ToString(); attributes = [int]($i.Attributes -band [IO.FileAttributes]'ReadOnly, Hidden') }
 }
 function Add-Folder($State, [string]$Path) {
     if (-not [IO.Directory]::Exists($Path)) { return }
@@ -344,6 +375,8 @@ function Read-Snapshot([string]$Path) {
     foreach ($f in $doc.state.files) {
         $copy = Join-Path $Path "files\$($f.sha256)"
         if (-not [IO.File]::Exists($copy) -or (Get-Sha $copy) -cne $f.sha256) { throw "The saved copy of $($f.path) is missing or damaged" }
+        # Not in the snapshots of earlier versions.
+        if (-not $f.PSObject.Properties['attributes']) { $f | Add-Member attributes 0 }
         $s.files[$f.path] = $f
     }
     if ($doc.set -eq 'scratch') {

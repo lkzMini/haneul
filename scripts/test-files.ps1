@@ -55,7 +55,9 @@ try {
     [IO.File]::WriteAllBytes("$items\data\binary.bin", [byte[]](0..255))
     Put 'data\sub\deep\leaf.txt' 'leaf'
     [void][IO.Directory]::CreateDirectory("$items\data\empty-folder")
-    Put 'one.lnk' 'shortcut'
+    Put 'Smooth.lnk' 'shortcut'
+    Put 'Custom.theme' 'theme'
+    Put 'data\hidden.txt' 'hidden and read only'
     Put 'themes\TranscodedWallpaper' 'picture'
     Put 'themes\other.txt' 'not tracked'
     $line = '{ "type": "command", "command": "mine" }'
@@ -65,6 +67,7 @@ try {
     Put 'json\gone.json' "{ `"statusLine`": $line }"
     Get-ChildItem $items -Recurse -File | ForEach-Object { $_.LastWriteTimeUtc = [DateTime]'2024-02-03T04:05:06Z' }
     [IO.File]::SetAttributes("$items\data\readonly.txt", 'ReadOnly')
+    [IO.File]::SetAttributes("$items\data\hidden.txt", 'ReadOnly, Hidden')
     $original = Get-Listing
 
     Invoke-Script 'snapshot.ps1' @('-ScratchFolder', $items, '-Root', $snaps, '-Name', 'one')
@@ -86,8 +89,12 @@ try {
     Put 'data\added [2].txt' 'added'
     Put 'data\added-folder\x\y.txt' 'added'
     Put 'absent-folder\smooth.exe' 'added'
-    Put 'absent.lnk' 'added'
-    [IO.File]::Delete("$items\one.lnk")
+    Put 'Haneul.lnk' 'added'
+    [IO.File]::Delete("$items\Smooth.lnk")
+    [IO.File]::SetAttributes("$items\data\hidden.txt", 'Normal'); [IO.File]::Delete("$items\data\hidden.txt")
+    Put 'Custom.theme' 'my own theme'
+    # What an earlier restore that was cut short would leave.
+    Put 'Smooth.lnk.haneul-restore.tmp' 'half of it'
     Put 'themes\TranscodedWallpaper' 'other picture'
     Put 'themes\Transcoded_000' 'added'
     Put 'themes\other.txt' 'changed by somebody else'
@@ -110,10 +117,21 @@ try {
     Test 'keeps its contents, with nothing left beside it' ((Get-Text 'data\changed.txt') -ceq 'after, and longer' -and -not (Get-ChildItem $items -Recurse -Force -Filter '*.haneul-restore.tmp'))
     $out | Where-Object { $_ -match '^FAILED' }
 
+    'A temporary file that cannot be written'
+    [void][IO.Directory]::CreateDirectory("$items\data\changed.txt.haneul-restore.tmp")
+    Invoke-Script 'restore.ps1' @('-Snapshot', $one, '-Apply')
+    # That folder is itself something added, so it is gone afterwards.
+    Test 'leaves the file whole' ($code -eq 3 -and (Get-Text 'data\changed.txt') -ceq 'after, and longer')
+
     'Restore'
     Invoke-Script 'restore.ps1' @('-Snapshot', $one, '-Apply')
     Test 'reports no difference left' ($code -eq 0 -and "$out" -match 'Differences now: 0')
     if ($code) { $out }
+    Test 'left alone my wallpaper and theme' ((Get-Text 'themes\TranscodedWallpaper') -ceq 'other picture' -and (Test-Path "$items\themes\Transcoded_000") -and (Get-Text 'Custom.theme') -ceq 'my own theme' -and "$out" -match 'left as they are: 3')
+    Start-Sleep -Milliseconds 1100
+    Invoke-Script 'restore.ps1' @('-Snapshot', $one, '-Apply', '-IncludeWindowsSettings')
+    Test 'puts those back too when asked' ($code -eq 0 -and "$out" -match 'Differences now: 0')
+    Test 'a deleted file is read-only and hidden again' (([IO.File]::GetAttributes("$items\data\hidden.txt") -band 3) -eq 3)
     # The files that share their contents with others are looked at one by one, all else as a whole.
     $shared = '\\(json|themes)(\\|\||$)'
     $rest = { param($l) ($l -split "`n" | Where-Object { $_ -notmatch $shared }) -join "`n" }
@@ -130,12 +148,28 @@ try {
     Test 'JSON: but not when it holds something else' ((Get-Text 'json\nofile-shared.json') -ceq '{ "model": "b" }')
     Test 'JSON: a deleted file has its member again' ((ConvertFrom-Json (Get-Text 'json\gone.json')).statusLine.command -ceq 'mine')
     $binned = @(Get-Binned)
-    Test "removed items are in the recycle bin ($($binned.Count))" ($binned.Count -eq 6)
+    Test "removed items are in the recycle bin ($($binned.Count))" ($binned.Count -eq 7)
 
     'The state before the restore'
     $kept = @(Get-ChildItem $snaps -Directory -Filter 'one-before-restore-*' | Sort-Object Name)
     Invoke-Script 'restore.ps1' @('-Snapshot', $kept[0].FullName, '-Apply')
     Test 'can be put back too' ($code -eq 0 -and (Get-Text 'data\added-folder\x\y.txt') -ceq 'added' -and -not (Test-Path "$items\data\deleted.txt"))
+
+    'Ended in the middle of writing'
+    # A file large enough to be caught. Whenever the script ends, there has to be all of the old one or all of the new one.
+    $big = New-Object byte[] 50000000; (New-Object Random 1).NextBytes($big)
+    [IO.File]::WriteAllBytes("$items\data\big.bin", $big); $old = Get-Sha "$items\data\big.bin"
+    Invoke-Script 'snapshot.ps1' @('-ScratchFolder', $items, '-Root', $snaps, '-Name', 'big')
+    [Array]::Reverse($big); [IO.File]::WriteAllBytes("$items\data\big.bin", $big); $new = Get-Sha "$items\data\big.bin"
+    $p = Start-Process $powershell "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$PSScriptRoot\restore.ps1`" -Snapshot `"$snaps\big`" -Apply" -WindowStyle Hidden -PassThru
+    while (-not $p.HasExited -and -not [IO.File]::Exists("$items\data\big.bin.haneul-restore.tmp")) { [Threading.Thread]::Sleep(1) }
+    $caught = -not $p.HasExited
+    if ($caught) { $p.Kill() }
+    $p.WaitForExit()
+    $is = Get-Sha "$items\data\big.bin"
+    Test "the file is whole (caught while writing: $caught, now the $(if ($is -ceq $new) { 'one from before' } else { 'restored one' }))" ($is -ceq $old -or $is -ceq $new)
+    Invoke-Script 'restore.ps1' @('-Snapshot', "$snaps\big", '-Apply')
+    Test 'the next restore finishes it and clears up' ($code -eq 0 -and (Get-Sha "$items\data\big.bin") -ceq $old -and -not (Test-Path "$items\data\*.haneul-restore.tmp"))
 
     'Guards'
     $before = Get-Listing

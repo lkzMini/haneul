@@ -1,16 +1,21 @@
 <#
 .SYNOPSIS
-Shows what differs from a snapshot, and with -Apply puts exactly that back.
+Shows what differs from a snapshot, and with -Apply puts back what belongs to Smooth and Haneul.
 
 .DESCRIPTION
 A dry run unless -Apply is given. Works on its own: neither Smooth nor Haneul has to be there.
 
-With -Apply it first saves the present state as a new snapshot (<name>-before-restore-<time>), then
+With -Apply it first saves the present state as a new snapshot (<name>-before-restore-<time>). If that fails, nothing is
+changed. Then it
   - gives changed and missing items their exact old value,
   - removes only items that were absent in the snapshot (files and folders go to the recycle bin),
 and then reads everything again and reports whatever still differs.
 
-Exit code: 0 = same as the snapshot, 3 = there are differences, 1 = it could not be done.
+Only the items of Smooth and Haneul are put back, and the taskbar they hide. Settings of Windows you may have changed
+yourself (theme, wallpaper, accent colour, night light, power plan and mode, the record Explorer keeps of the taskbar, and
+the main switches for privacy) are shown, but only put back with -IncludeWindowsSettings.
+
+Exit code: 0 = same as the snapshot, or all that was to be put back is; 3 = there are differences; 1 = it could not be done.
 
 .EXAMPLE
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\restore.ps1
@@ -21,7 +26,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\restore.ps1 -Sna
 param(
     # The folder of the snapshot. The newest one that was taken by hand unless given.
     [string]$Snapshot,
-    [switch]$Apply
+    [switch]$Apply,
+    # Also put back settings of Windows. This undoes your own changes to them since the snapshot.
+    [switch]$IncludeWindowsSettings
 )
 trap { [Console]::Error.WriteLine("restore: $_"); exit 1 }
 . (Join-Path $PSScriptRoot 'lib\state.ps1')
@@ -43,16 +50,33 @@ if (-not $differences.Count) {
     'Differences: 0. Everything is as it was in the snapshot.'
     exit 0
 }
+$ours = @($differences | Where-Object { Test-OfApp $_ $snap.scopes })
+$others = @($differences | Where-Object { -not (Test-OfApp $_ $snap.scopes) })
 "Differences: $($differences.Count)"
-$differences | ForEach-Object { Format-Difference $_ }
-if (-not $Apply) {
+if ($ours.Count) {
     ''
-    'Dry run: nothing was changed. Add -Apply to put these back.'
+    "Smooth, Haneul and the taskbar: $($ours.Count)"
+    $ours | ForEach-Object { Format-Difference $_ }
+}
+if ($others.Count) {
+    ''
+    "Settings of Windows, put back only with -IncludeWindowsSettings: $($others.Count)"
+    $others | ForEach-Object { Format-Difference $_ }
+}
+''
+if (-not $Apply) {
+    'Dry run: nothing was changed. Add -Apply to put back what belongs to Smooth and Haneul.'
     exit 3
 }
+$chosen = @(if ($IncludeWindowsSettings) { $differences } else { $ours })
+if (-not $chosen.Count) {
+    'Nothing to put back for Smooth and Haneul. The settings of Windows above stay as they are.'
+    exit 0
+}
 
+# Whatever goes wrong here ends the script, before anything is changed.
 $before = Save-Snapshot (Split-Path -Parent $snap.path) "$(Split-Path -Leaf $snap.path)-before-restore-$([DateTime]::Now.ToString('yyyyMMdd-HHmmss'))" $snap.set $snap.scopes $now
-''
+[void](Read-Snapshot $before)
 "The present state was saved first: $before"
 
 function Set-Live([string]$Name, [string]$Value) {
@@ -70,8 +94,9 @@ function Remove-ToBin([string]$Path, [bool]$Folder) {
     if ($Folder) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($Path, 'OnlyErrorDialogs', 'SendToRecycleBin') }
     else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($Path, 'OnlyErrorDialogs', 'SendToRecycleBin') }
 }
-# Written beside it and then swapped in, so that there is never half a file.
-function Write-Whole([string]$Path, [byte[]]$Bytes, $Written) {
+# Written beside it, down to the disk, and only then swapped in: whoever ends this at any moment leaves the old file or the
+# new one, never a part. `$Attributes` is for a file that is not there; one that is keeps its own.
+function Write-Whole([string]$Path, [byte[]]$Bytes, $Written, [int]$Attributes = 0) {
     $tmp = "$Path.haneul-restore.tmp"
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Path))
     $there = [IO.File]::Exists($Path)
@@ -79,12 +104,18 @@ function Write-Whole([string]$Path, [byte[]]$Bytes, $Written) {
     # Windows does not let a read-only file be replaced. It is read-only again afterwards, also when this fails.
     $locked = $there -and ($was -band [IO.FileAttributes]::ReadOnly)
     try {
-        [IO.File]::WriteAllBytes($tmp, $Bytes)
+        $f = New-Object IO.FileStream($tmp, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::None)
+        try { $f.Write($Bytes, 0, $Bytes.Length); $f.Flush($true) } finally { $f.Dispose() }
+        if ($Written) { [IO.File]::SetLastWriteTimeUtc($tmp, $Written) }
         if ($locked) { [IO.File]::SetAttributes($Path, ($was -band -bnot [IO.FileAttributes]::ReadOnly)) }
-        if ($there) { [IO.File]::Replace($tmp, $Path, [NullString]::Value) } else { [IO.File]::Move($tmp, $Path) }
-        if ($Written) { [IO.File]::SetLastWriteTimeUtc($Path, $Written) }
+        if ($there) { [IO.File]::Replace($tmp, $Path, [NullString]::Value) }
+        else {
+            if ($Attributes) { [IO.File]::SetAttributes($tmp, ([IO.File]::GetAttributes($tmp) -bor $Attributes)) }
+            [IO.File]::Move($tmp, $Path)
+        }
+        if ($there -and $Written) { [IO.File]::SetLastWriteTimeUtc($Path, $Written) }
     } finally {
-        if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) }
+        if ([IO.File]::Exists($tmp)) { [IO.File]::SetAttributes($tmp, 'Normal'); [IO.File]::Delete($tmp) }
         if ($locked) { [IO.File]::SetAttributes($Path, $was) }
     }
 }
@@ -105,7 +136,7 @@ function Repair-Difference($d) {
             if ($d.How -eq 'Added') { Remove-ToBin $d.Id $false }
             else {
                 $written = New-Object DateTime([long]$d.Was.written, [DateTimeKind]::Utc)
-                Write-Whole $d.Id ([IO.File]::ReadAllBytes((Join-Path $snap.path "files\$($d.Was.sha256)"))) $written
+                Write-Whole $d.Id ([IO.File]::ReadAllBytes((Join-Path $snap.path "files\$($d.Was.sha256)"))) $written $d.Was.attributes
             }
         }
         'json' { Restore-Json $d.Was }
@@ -123,8 +154,8 @@ function Repair-Difference($d) {
 }
 
 $failed = 0
-$live = @($differences | Where-Object { $_.What -eq 'live' })
-$rest = @($differences | Where-Object { $_.What -ne 'live' })
+$live = @($chosen | Where-Object { $_.What -eq 'live' })
+$rest = @($chosen | Where-Object { $_.What -ne 'live' })
 function Invoke-Repair($d) {
     try { Repair-Difference $d } catch { $script:failed++; "FAILED $($d.What) $($d.Id.Replace("`n", ' -> ')): $($_.Exception.Message)" }
 }
@@ -132,14 +163,17 @@ foreach ($d in $live) { Invoke-Repair $d }
 # Explorer writes down what it was told. What the snapshot says comes after that.
 if ($live.Count) { Start-Sleep -Milliseconds 1500 }
 foreach ($d in $rest) { Invoke-Repair $d }
-$touched = @($differences | Where-Object { $_.What -eq 'value' } | ForEach-Object { $_.Id })
+$touched = @($chosen | Where-Object { $_.What -eq 'value' } | ForEach-Object { $_.Id })
 if ($touched -match 'Themes\\|Windows\\DWM|Explorer\\Accent') { [Haneul.Live]::TellColours() }
 if ($snap.set -notlike 'scratch*') { Start-Sleep -Milliseconds 1000 }
 
 $left = @(Compare-State $snap.state (Get-State $snap.scopes))
+$kept = @(if (-not $IncludeWindowsSettings) { $left | Where-Object { -not (Test-OfApp $_ $snap.scopes) } })
+$left = @(if ($IncludeWindowsSettings) { $left } else { $left | Where-Object { Test-OfApp $_ $snap.scopes } })
 ''
-"Put back: $($differences.Count - $failed) of $($differences.Count). Differences now: $($left.Count)"
+"Put back: $($chosen.Count - $failed) of $($chosen.Count). Differences now: $($left.Count)"
 $left | ForEach-Object { Format-Difference $_ }
+if ($kept.Count) { "Settings of Windows left as they are: $($kept.Count)" }
 if ($touched -match 'StuckRects3|Control Panel\\|Explorer\\Wallpapers|bluelightreduction') {
     'Windows reads the taskbar, wallpaper and night light values when you sign in: sign out and in again to see them.'
 }

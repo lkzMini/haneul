@@ -207,6 +207,8 @@ namespace Haneul {
         [DllImport("kernel32.dll")]
         static extern IntPtr LocalFree(IntPtr p);
 
+        // The marks both programs leave on a taskbar while it is hidden begin with their name.
+        static readonly string[] Apps = { "Smooth", "Haneul" };
         const int GWL_EXSTYLE = -20, WS_EX_LAYERED = 0x80000;
 
         static List<IntPtr> Bars() {
@@ -243,27 +245,32 @@ namespace Haneul {
             d.lParam = new IntPtr(state);
             SHAppBarMessage(10, ref d);
         }
-        /// "normal", or "hidden" when one is invisible or still carries a mark of Smooth.
+        /// "normal", or "hidden" when one is invisible or still carries a mark of Smooth or Haneul.
         public static string TaskbarWindows() {
             var bars = Bars();
             if (bars.Count == 0) return null;
-            foreach (var h in bars)
-                if (!IsWindowVisible(h) || GetPropW(h, "Smooth.Clear") != IntPtr.Zero || GetPropW(h, "Smooth.Tasks") != IntPtr.Zero) return "hidden";
+            foreach (var h in bars) {
+                if (!IsWindowVisible(h)) return "hidden";
+                foreach (string app in Apps)
+                    if (GetPropW(h, app + ".Clear") != IntPtr.Zero || GetPropW(h, app + ".Tasks") != IntPtr.Zero) return "hidden";
+            }
             return "normal";
         }
         /// What `solid`, `restore` and `return_tasks` do in Smooth.
         public static void ShowTaskbars() {
             foreach (var h in Bars()) {
-                IntPtr real = GetPropW(h, "Smooth.Tasks");
-                if (real != IntPtr.Zero) {
-                    if (IsWindow(real)) SetPropW(h, "TaskbandHWND", real);
-                    RemovePropW(h, "Smooth.Tasks");
-                }
-                IntPtr was = GetPropW(h, "Smooth.Clear");
-                if (was != IntPtr.Zero) {
-                    SetLayeredWindowAttributes(h, 0, 255, 2);
-                    if (was.ToInt64() == 1) SetWindowLong(h, GWL_EXSTYLE, GetWindowLong(h, GWL_EXSTYLE) & ~WS_EX_LAYERED);
-                    RemovePropW(h, "Smooth.Clear");
+                foreach (string app in Apps) {
+                    IntPtr real = GetPropW(h, app + ".Tasks");
+                    if (real != IntPtr.Zero) {
+                        if (IsWindow(real)) SetPropW(h, "TaskbandHWND", real);
+                        RemovePropW(h, app + ".Tasks");
+                    }
+                    IntPtr was = GetPropW(h, app + ".Clear");
+                    if (was != IntPtr.Zero) {
+                        SetLayeredWindowAttributes(h, 0, 255, 2);
+                        if (was.ToInt64() == 1) SetWindowLong(h, GWL_EXSTYLE, GetWindowLong(h, GWL_EXSTYLE) & ~WS_EX_LAYERED);
+                        RemovePropW(h, app + ".Clear");
+                    }
                 }
                 ShowWindowAsync(h, 8);
             }
