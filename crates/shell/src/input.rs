@@ -4,7 +4,7 @@ use crate::app::{App, Tick};
 use crate::drop::{self, Does, Hint, Load};
 use crate::jobs::Msg;
 use crate::layout::GAP;
-use crate::overlay::{in_the_middle, Cargo, Panel, Side, Slot};
+use crate::overlay::{in_the_middle, stays, Cargo, Panel, Side, Slot};
 use crate::state::*;
 use crate::surface::{DragIcon, Place, Poke, Pull};
 use crate::ui::{g, Role};
@@ -683,7 +683,7 @@ impl App {
             if self.screens[n].on_band(&self.st, x, y) {
                 if button == Button::Right {
                     self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
-                } else if !self.panel().is_some_and(in_the_middle) {
+                } else if !self.panel().is_some_and(stays) {
                     self.close(true);
                 }
             }
@@ -1262,7 +1262,7 @@ impl App {
     fn home_field(&self) -> Option<Field> {
         match self.panel()? {
             What::Start if self.st.start_folder.is_some() => None,
-            What::Start => Some(Field::Search),
+            What::Start | What::Find => Some(Field::Search),
             What::Clips => Some(Field::Clips),
             What::Settings(_) => Some(Field::Find),
             _ => None,
@@ -1444,7 +1444,8 @@ impl App {
         }
         let menu = self.shown.menu.is_some();
         let letters = self.shown.menu.as_ref().is_some_and(|m| m.what == What::Menu(Menu::Letters));
-        let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
+        let finds = self.panel() == Some(&What::Find);
+        let searching = (finds || self.panel() == Some(&What::Start)) && !self.st.draft(Field::Search).trim().is_empty();
         match k {
             VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN if ctrl && !menu && self.move_tile(k) => return,
             VK_ESCAPE if menu => return self.leave_menu(),
@@ -1456,6 +1457,7 @@ impl App {
                 return self.show_folder(None);
             }
             VK_ESCAPE if self.st.peek && self.panel() == Some(&What::Clips) => return self.peek(),
+            VK_ESCAPE if finds => return self.close(true),
             VK_ESCAPE => {
                 match self.st.field {
                     Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Find) => {
@@ -1474,9 +1476,14 @@ impl App {
             }
             _ if self.clips_key(k, ctrl) => return,
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
-            VK_LEFT | VK_RIGHT if searching && !menu && !ctrl && !shift && self.search_side(k) => return,
+            VK_LEFT | VK_RIGHT if searching && !finds && !menu && !ctrl && !shift && self.search_side(k) => return,
             // The letters stand in rows, other menus are read down.
             VK_UP | VK_DOWN if menu && !letters => return self.step(if k == VK_UP { -1 } else { 1 }),
+            VK_UP | VK_DOWN if searching && finds && self.focus.is_none() => {
+                self.st.selected = crate::views::find::step(&self.st.results, self.st.selected, k == VK_DOWN);
+                self.dirty |= topic::SEARCH;
+                return;
+            }
             VK_UP | VK_DOWN if searching && self.focus.is_none() => {
                 let n = self.st.results.len().min(crate::views::start::ROWS);
                 if n > 0 {
@@ -1787,7 +1794,7 @@ impl App {
         };
         match k {
             Key::Language => self.look_at_keyboard(),
-            Key::Win => toggle(self, What::Start, true),
+            Key::Win => toggle(self, self.behind_win(), true),
             Key::WindowsStart => self.ask_for_theirs(),
             Key::System => {
                 let here = self.here();

@@ -102,6 +102,7 @@ pub fn place_of(st: &State, sh: &Shared, ctx: Ctx, p: &Panel, apps: Option<Rect>
             let middle = Seat { at: edge.turn(screen).0 / 2.0, ..Default::default() };
             layout::above(st, ctx, edge.place(screen, middle), s, 10.0)
         }
+        What::Find => layout::upper(ctx, s),
         w if in_the_middle(w) => layout::middle(ctx, s),
         w if centred(st, w) => views::start::middle(st, ctx, s),
         What::StartFolder(_) => p.from.center(s.0, s.1),
@@ -119,7 +120,11 @@ fn centred(st: &State, w: &What) -> bool {
     *w == What::Start && st.cfg.search.start_at == StartAt::Middle
 }
 pub fn in_the_middle(w: &What) -> bool {
-    matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher)
+    matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher | What::Find)
+}
+/// Those of them that stay when somebody clicks beside them.
+pub fn stays(w: &What) -> bool {
+    in_the_middle(w) && *w != What::Find
 }
 
 /// Room around the bar for its shadow, for magnified apps and for the light where the pointer calls it.
@@ -746,10 +751,11 @@ impl Overlay {
             }
         }
         let popover = floating(&panel, false);
+        let finds = panel.as_ref().is_some_and(|p| p.what == What::Find);
         let grows = if popover.as_ref().is_some_and(|p| centred(st, &p.what)) { (0.5, 0.5) } else { grow };
         let slots = [
             (&mut self.pop, popover, grows),
-            (&mut self.sheet, sheet, if at_bar { grow } else { (0.5, 0.5) }),
+            (&mut self.sheet, sheet, if at_bar { grow } else { (0.5, if finds { 0.0 } else { 0.5 }) }),
             // It opens to where one reads on.
             (&mut self.menu, menu, (st.rtl as u8 as f32, 0.0)),
             (&mut self.note, card, (0.5, 0.5)),
@@ -762,7 +768,13 @@ impl Overlay {
                     let jump = matches!(p.what, What::Menu(_)) && s.what != p.what;
                     // From one app to the next the pointer is waiting for the pictures.
                     let quick = s.what == p.what || matches!((&s.what, &p.what), (What::Windows(_), What::Windows(_)));
-                    note(s.update(&cx, &p.what, r, dirty, if jump { None } else { motion.follow().filter(|_| quick).or(motion.panel()) }));
+                    let spring = match motion.panel() {
+                        _ if jump => None,
+                        // The list changes with every letter, and must not bounce.
+                        Some(p) if finds && s.what == What::Find => Some(smooth_motion::Spring::new(p.omega.max(20.0), 1.0)),
+                        all => motion.follow().filter(|_| quick).or(all),
+                    };
+                    note(s.update(&cx, &p.what, r, dirty, spring));
                 }
                 (None, Some(p)) => {
                     let r = rect_of(&p);
@@ -812,12 +824,12 @@ impl Overlay {
                     }
                     let at = match &p.what {
                         What::Menu(_) => (p.from.x, p.from.y),
-                        _ if anchor == (0.5, 0.5) => (r.cx(), r.cy()),
+                        _ if anchor == (0.5, 0.5) || p.what == What::Find => (r.cx(), r.cy()),
                         What::Switcher => foot(r),
                         _ => edge.turn((edge.turn(p.from.center_point()).0, edge.turn(foot(r)).1)),
                     };
                     // Alt+Tab has waited already, and somebody is waiting for it.
-                    let time = if p.what == What::Switcher { motion.popover().mul_f32(0.4) } else { motion.popover() };
+                    let time = if matches!(p.what, What::Switcher | What::Find) { motion.popover().mul_f32(0.4) } else { motion.popover() };
                     note(s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time));
                     *slot = Some(s);
                 }

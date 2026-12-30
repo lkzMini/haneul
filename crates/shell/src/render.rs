@@ -228,6 +228,20 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Home
         }
         "start" => What::Start,
+        "launcher" | "launcher-results" | "launcher-sum" | "launcher-settings" | "launcher-none" => {
+            let typed = match name {
+                "launcher" => "",
+                "launcher-sum" => "12*7+0.5",
+                "launcher-settings" => tr("Notifications"),
+                "launcher-none" => "zzzzzzzz",
+                _ => "no",
+            };
+            st.drafts.insert(Field::Search, TextBox::new(typed));
+            st.field = Some(Field::Search);
+            st.results = if name == "launcher-none" { vec![] } else { crate::search::results(st, typed) };
+            st.selected = 0;
+            What::Find
+        }
         "start-small" => {
             st.cfg.search.start_size = StartSize::Small;
             What::Start

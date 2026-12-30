@@ -475,7 +475,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "alerts.shots",
             "alerts.downloads",
         ],
-        Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "general.windows_start_key", "switcher.same_app"],
+        Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "general.windows_start_key", "general.win_opens", "switcher.same_app"],
         Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.grouped", "ai.warn"],
         Page::Feeds => &["weather.units", "weather.air"],
         Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.forget_days", "feeds.remember"],
@@ -1162,12 +1162,17 @@ fn keys(l: &mut List) {
     if cfg.general.win_key {
         l.toggle("Win+S", tr("Opens this search. Switched off, that of Windows"), cfg.general.search_key, |c| c.general.search_key ^= true);
         if !cfg.search.windows_start {
+            l.pick(
+                tr("Win on its own opens"),
+                tr("The button on the bar always opens Start"),
+                picks!(cfg.general.win_opens, general.win_opens; tr("Launcher") => WinOpens::Launcher, tr("Start") => WinOpens::Start),
+            );
             l.toggle("Ctrl+Win", tr("Opens the Start menu of Windows"), cfg.general.windows_start_key, |c| c.general.windows_start_key ^= true);
         }
     }
     l.section(tr("All shortcuts"));
     for (k, t) in [
-        ("Win", tr("Start and search")),
+        ("Win", if cfg.general.win_opens == WinOpens::Launcher && !cfg.search.windows_start { tr("Launcher") } else { tr("Start and search") }),
         ("Ctrl + Win", tr("Opens the Start menu of Windows")),
         ("Win + 1…9", tr("Open or switch to an app on the bar")),
         ("Win + Shift + 1…9", tr("New window of that app")),
@@ -1367,6 +1372,8 @@ fn about(l: &mut List) {
     // What the licence asks of a modified version. Only in English, as nobody has translated it yet.
     l.note("Haneul is a modified version of Smooth by fursonek and contributors, changed since 29 December 2026 and under the same licence. The authors of Smooth did not make, check or endorse it. It never looks for updates: a new version is built from its source.");
     l.button("Smooth, the original", smooth_core::ORIGIN_URL, tr("Open"), Act::Url(smooth_core::ORIGIN_URL.into()));
+    l.note("The launcher is adapted from Smooth Desktop by laroping and contributors, another modified version of Smooth under the GPL 3.0.");
+    l.button("Smooth Desktop", smooth_core::LAUNCHER_URL, tr("Open"), Act::Url(smooth_core::LAUNCHER_URL.into()));
     l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
 }
 

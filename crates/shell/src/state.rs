@@ -36,6 +36,8 @@ pub enum What {
     /// The whole month, which the clock can open.
     Calendar,
     Start,
+    /// The launcher.
+    Find,
     StartFolder(u32),
     Code,
     /// What was copied, to choose from.

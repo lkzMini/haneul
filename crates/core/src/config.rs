@@ -28,6 +28,10 @@ choice!(
     AppsOn { Everywhere, MainAndOwn, Own }
 );
 choice!(
+    /// What the Windows key opens on its own.
+    WinOpens { Launcher, Start }
+);
+choice!(
     /// An app with several windows: a click goes to the next one, shows all to choose from, or each has its own icon.
     Several { Next, Show, Apart }
 );
@@ -422,6 +426,7 @@ pub struct General {
     pub search_key: bool,
     /// Ctrl+Win opens the Start menu of Windows, while Win alone opens ours.
     pub windows_start_key: bool,
+    pub win_opens: WinOpens,
     pub clock: Clock,
     pub week: Week,
     /// What months, days and years are counted by.
@@ -1098,6 +1103,7 @@ impl Default for General {
             clips_key: true,
             search_key: true,
             windows_start_key: true,
+            win_opens: WinOpens::Launcher,
             clock: Clock::Auto,
             week: Week::Auto,
             calendar: Calendar::Gregorian,

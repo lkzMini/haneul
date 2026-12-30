@@ -3,7 +3,6 @@
 //! everybody which window comes to the front, its own Start too. Then that one is closed and ours takes its place. Unless it
 //! was asked for, with Ctrl+Win.
 use crate::app::{App, Tick};
-use crate::state::What;
 use smooth_platform::{keys, taskbar, wins};
 use std::time::{Duration, Instant};
 
@@ -111,7 +110,7 @@ impl App {
         let open = wins::start_open();
         if let (Some(next), false) = (&self.theirs.next, open) {
             if next.ours {
-                self.open(What::Start, Some(self.here()), None);
+                self.open(self.behind_win(), Some(self.here()), None);
             }
             (self.theirs.next, self.theirs.tries) = (None, 0);
         } else if self.theirs.tries >= TRIES {

@@ -242,7 +242,12 @@ pub fn corner(st: &State, ctx: Ctx, c: Corner, s: (f32, f32)) -> Rect {
 pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
     rect(((ctx.w - s.0) / 2.0).round(), ((ctx.h - s.1) / 2.0 - 12.0).max(MARGIN).round(), s.0, s.1)
 }
-/// The same, moved away from the middle, but never off the screen. Also returns how far that was possible.
+/// The launcher: its line stays where it is while the list under it grows.
+pub fn upper(ctx: Ctx, s: (f32, f32)) -> Rect {
+    let y = (ctx.h * 0.2).min(ctx.h - s.1 - MARGIN).max(MARGIN);
+    rect(((ctx.w - s.0) / 2.0).round(), y.round(), s.0, s.1)
+}
+/// The same as `middle`, moved away from there, but never off the screen. Also returns how far that was possible.
 pub fn aside(ctx: Ctx, s: (f32, f32), by: (f32, f32)) -> (Rect, (f32, f32)) {
     let m = middle(ctx, s);
     let within = |at: f32, room: f32| at.clamp(MARGIN, (room - MARGIN).max(MARGIN)).round();

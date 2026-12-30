@@ -6,8 +6,11 @@ pub const APP: &str = "Haneul";
 pub const ORIGIN: &str = "Smooth";
 pub const ORIGIN_URL: &str = "https://github.com/fursonek/smooth";
 
+/// Where the launcher was adapted from.
+pub const LAUNCHER_URL: &str = "https://github.com/laroping/smooth-desktop";
+
 /// Texts this fork has added. They are in English and Spanish, and other languages show the English one.
-pub const OWN_TEXTS: &[&str] = &["Opens the Start menu of Windows"];
+pub const OWN_TEXTS: &[&str] = &["Opens the Start menu of Windows", "Launcher", "Top hit", "Search apps, files and settings", "Win on its own opens", "The button on the bar always opens Start"];
 
 /// The translations are those of Smooth and stay as they are in the files. Korean words change with the sound a name ends in.
 pub fn rename(text: &str) -> String {

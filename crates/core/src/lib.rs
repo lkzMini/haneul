@@ -49,4 +49,4 @@ pub mod world_clocks;
 pub use smooth_shapes::{color, geom, rect, Rect};
 
 mod name;
-pub use name::{rename, APP, ORIGIN, ORIGIN_URL};
+pub use name::{rename, APP, LAUNCHER_URL, ORIGIN, ORIGIN_URL};

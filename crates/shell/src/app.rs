@@ -3,7 +3,7 @@
 use crate::ask::Audience;
 use crate::icons::FACE;
 use crate::jobs::{self, Link, Loader, Msg};
-use crate::overlay::{floats, in_the_middle, Overlay, Panel, Scene, Shown, Side, Slot};
+use crate::overlay::{floats, in_the_middle, stays, Overlay, Panel, Scene, Shown, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke, LEAP};
 use crate::ui::g;
@@ -1183,7 +1183,7 @@ impl App {
                 // Clicking anywhere else closes what is open. If it is on another screen, the keyboard has only gone there.
                 let here = |p: &Option<Panel>| p.as_ref().is_some_and(|p| self.screen(p.monitor).is_none_or(|s| s.input == h));
                 // What is in the middle of the screen is a window of its own, and stays next to the others.
-                if !on && !self.soft && here(&self.shown.panel) && !self.panel().is_some_and(in_the_middle) {
+                if !on && !self.soft && here(&self.shown.panel) && !self.panel().is_some_and(stays) {
                     self.close(false);
                 } else if !on {
                     if here(&self.shown.menu) {
@@ -2282,7 +2282,7 @@ impl App {
         self.later(Tick::Apps, ms);
     }
     fn refresh_search(&mut self) {
-        if self.panel() != Some(&What::Start) {
+        if !matches!(self.panel(), Some(What::Start | What::Find)) {
             return;
         }
         let q = self.st.draft(Field::Search).to_string();
@@ -2686,7 +2686,7 @@ impl App {
         self.show_focus(None);
         self.set_field(None);
         if fresh {
-            if what == What::Start {
+            if matches!(what, What::Start | What::Find) {
                 self.theirs.opened();
             }
             self.switch_cursor = matches!(what, What::Switcher).then(|| self.pointer());
@@ -2724,6 +2724,13 @@ impl App {
         self.soft = true;
         self.dirty |= topic::VIEW;
     }
+    /// What the Windows key opens on its own.
+    pub fn behind_win(&self) -> What {
+        match self.st.cfg.general.win_opens {
+            smooth_core::config::WinOpens::Launcher => What::Find,
+            smooth_core::config::WinOpens::Start => What::Start,
+        }
+    }
     /// Say which of the tiles are being looked at. Nobody reads anything for the others.
     fn watch(&mut self, panel: Option<&What>) {
         let main = matches!(panel, Some(What::Quick(Quick::Main)));
@@ -2760,6 +2767,12 @@ impl App {
                 if self.st.cfg.search.recent {
                     jobs::recent(&self.link);
                 }
+            }
+            What::Find => {
+                self.st.drafts.insert(Field::Search, TextBox::default());
+                (self.st.results, self.st.selected) = (vec![], 0);
+                self.set_field(Some(Field::Search));
+                self.refresh_apps();
             }
             What::Clips => self.open_clips(),
             What::Home | What::Calendar => {
@@ -2830,7 +2843,7 @@ impl App {
         self.cover();
         match p.what {
             What::Switcher => self.clear_switch(),
-            What::Start => self.theirs.closed(),
+            What::Start | What::Find => self.theirs.closed(),
             _ => {}
         }
         self.commit_field();
