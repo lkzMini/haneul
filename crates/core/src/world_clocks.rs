@@ -37,11 +37,7 @@ pub struct Shown {
 pub fn show(utc_secs: i64, user_offset_min: i32, zone_offset_min: i32, h24: bool, seconds: bool) -> Shown {
     let zone_secs = utc_secs + zone_offset_min as i64 * 60;
     let user_secs = utc_secs + user_offset_min as i64 * 60;
-    let time = if seconds {
-        date::clock_seconds(zone_secs, h24)
-    } else {
-        date::clock(date::minutes(zone_secs), h24)
-    };
+    let time = if seconds { date::clock_seconds(zone_secs, h24) } else { date::clock(date::minutes(zone_secs), h24) };
     let days = Date::of(zone_secs).days() - Date::of(user_secs).days();
     let day = match days {
         ..=-2 => Day::BeforeYesterday,
