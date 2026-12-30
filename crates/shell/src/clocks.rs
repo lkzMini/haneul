@@ -1,5 +1,5 @@
 //! Clocks of other time zones: what the island shows of them, and how they are changed in the settings.
-use crate::app::App;
+use crate::app::{App, Tick};
 use crate::state::{ClockAct, Field, State, What, WorldClock};
 use crate::views::topic;
 use smooth_core::config::{Config, Island};
@@ -46,7 +46,7 @@ pub fn day_mark(d: Day) -> &'static str {
 pub fn found(st: &State) -> Vec<&zones::Zone> {
     let q = st.draft(Field::Zone).trim();
     let there = |id: &str| st.cfg.clocks.list.iter().any(|c| c.zone.eq_ignore_ascii_case(id));
-    st.zones.iter().filter(|z| !q.is_empty() && !there(&z.id) && smooth_core::search::mentions(q, &[&z.name, &z.id])).take(FOUND).collect()
+    st.zones.iter().filter(|z| !q.is_empty() && !there(&z.id) && smooth_core::search::mentions(q, &[&z.name, &z.english, &z.id])).take(FOUND).collect()
 }
 
 /// Change the list. The first clock brings the island, and the last one takes it away.
@@ -67,16 +67,19 @@ pub fn change(c: &mut Config, act: &ClockAct) {
 }
 
 impl App {
-    /// Look at the zones again: their offsets, and with `anew` also what Windows knows of them. Without a clock there is
-    /// nothing to do.
+    /// Look at the clocks again, and with `anew` also at what Windows knows of the zones. That takes a tenth of a second, so
+    /// somebody else does it. Without a clock there is nothing to do.
     pub fn look_at_clocks(&mut self, anew: bool) {
-        let list = &self.st.cfg.clocks.list;
+        let list = self.st.cfg.clocks.list.clone();
         if list.is_empty() {
             self.st.clocks.clear();
             return;
         }
         if anew || self.st.zones.is_empty() {
-            self.st.zones = zones::all();
+            self.later(Tick::Zones, 100);
+        }
+        if self.st.zones.is_empty() {
+            return;
         }
         let utc = util::now();
         let clock = |c: &ClockEntry| {
@@ -91,10 +94,15 @@ impl App {
     /// What the settings need to know: every zone, and the names in their fields.
     pub fn prepare_clocks(&mut self) {
         if self.st.zones.is_empty() {
-            self.st.zones = zones::all();
+            self.later(Tick::Zones, 0);
         }
         self.st.drafts.remove(&Field::Zone);
         self.name_clocks();
+    }
+    pub fn zones_came(&mut self, all: Vec<zones::Zone>) {
+        self.st.zones = all;
+        self.look_at_clocks(false);
+        self.dirty |= topic::VIEW;
     }
     pub fn name_clocks(&mut self) {
         for (i, c) in self.st.cfg.clocks.list.iter().enumerate() {

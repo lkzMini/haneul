@@ -106,6 +106,7 @@ pub enum Msg {
     Files(String, Vec<os::files::Hit>),
     Weather(u64, Option<Weather>),
     Towns(u64, Vec<Town>),
+    Zones(Vec<os::zones::Zone>),
     /// Latitude and longitude of this computer, if Windows tells.
     Here(u64, Option<(f64, f64)>),
     Events(u64, Vec<Event>),
@@ -412,6 +413,10 @@ pub fn forget_recent(link: &Link, path: String) {
         os::apps::forget_recent(&path);
         link.send(Msg::Recent(os::apps::recent(6)))
     });
+}
+pub fn zones(link: &Link) {
+    let link = link.clone();
+    thread("zones", move || link.send(Msg::Zones(os::zones::all())));
 }
 pub fn wallpapers(link: &Link) {
     let link = link.clone();

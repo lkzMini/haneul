@@ -550,7 +550,7 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
 
 /// The widest name of a world clock.
 const PLACE_W: f32 = 110.0;
-/// World clocks: each place with its time, and a small mark when it is another day there. Those without room are a number.
+/// World clocks: each place with its time, and a small mark when it is another day there. Those without room are behind dots.
 fn clocks(f: &mut Flow, st: &State, ctx: Ctx) {
     if st.clocks.is_empty() {
         return;
@@ -592,15 +592,16 @@ fn clocks(f: &mut Flow, st: &State, ctx: Ctx) {
             let mut a = r.inset(8.0, 0.0);
             ui.text(&clock.name, a.cut_left(name), 12.5, 400, c.dim);
             a.cut_left(6.0);
-            ui.text(&time, a.cut_left(digits), 13.0, 600, c.text);
-            ui.right(mark, a.offset(0.0, -4.0), 10.0, 600, c.accent);
+            ui.text(&time, a, 13.0, 600, c.text);
+            a.cut_left(ui.p.measure(&time, 13.0, 600).ceil() + 3.0);
+            ui.text(mark, a.offset(0.0, -4.0), 10.0, 600, c.accent);
         });
     }
     if !rest.is_empty() {
-        let (n, words) = (format!("+{}", rest.len()), rest.iter().map(|x| x.words(st)).collect::<Vec<_>>().join("   "));
+        let (n, words) = ("···", rest.iter().map(|x| x.words(st)).collect::<Vec<_>>().join("\n"));
         f.add(if down { 22.0 } else { 34.0 }, |ui, r| {
             open(ui, if down { r.inset(3.0, 0.0) } else { r.inset(0.0, 5.0) }, words);
-            ui.center(&n, r, 12.0, 600, c.dim);
+            ui.center(n, r, 13.0, 600, c.dim);
         });
     }
     f.gap(if down { 8.0 } else { 6.0 });

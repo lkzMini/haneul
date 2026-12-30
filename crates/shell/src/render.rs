@@ -228,7 +228,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Home
         }
         "start" => What::Start,
-        "clocks" | "clocks-bar" | "clocks-many" | "clocks-settings" | "clocks-search" => {
+        "clocks" | "clocks-tip" | "clocks-bar" | "clocks-many" | "clocks-settings" | "clocks-search" => {
             let all = [
                 ("Buenos Aires", "Argentina Standard Time"),
                 ("Seoul", "Korea Standard Time"),
@@ -237,7 +237,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 ("Kathmandu, Nepal, near Boudha", "Nepal Standard Time"),
                 ("Sídney", "AUS Eastern Standard Time"),
             ];
-            let n = if name == "clocks-many" { all.len() } else { 3 };
+            let n = if matches!(name, "clocks-many" | "clocks-tip") { all.len() } else { 3 };
             let entry = |c: &(&str, &str)| smooth_core::world_clocks::ClockEntry { label: c.0.into(), zone: c.1.into() };
             st.cfg.clocks.list = all[..n].iter().map(entry).collect();
             // Late enough that it is tomorrow in the east.
@@ -250,11 +250,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 st.drafts.insert(Field::Clock(i as u16), TextBox::new(c.0));
             }
             if name == "clocks-search" {
-                st.drafts.insert(Field::Zone, TextBox::new("lond"));
+                st.drafts.insert(Field::Zone, TextBox::new("london"));
                 st.field = Some(Field::Zone);
             }
             match name {
                 "clocks" => What::Island(Island::Clocks),
+                "clocks-tip" => What::Tip(st.clocks.iter().map(|c| c.words(st)).collect::<Vec<_>>().join("\n")),
                 "clocks-bar" | "clocks-many" => return Some(vec![]),
                 _ => What::Settings(Page::Islands),
             }

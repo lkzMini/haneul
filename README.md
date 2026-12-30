@@ -14,7 +14,8 @@ What is different:
 - The Windows key opens a small launcher, or Start as before (Settings > Shortcuts). It is adapted from
   [Smooth Desktop](https://github.com/laroping/smooth-desktop) by laroping and contributors, another modified version of Smooth
   under the GPL 3.0.
-- Ctrl+Win opens the Start menu of Windows, while Win alone opens the one of Haneul (Settings > Shortcuts).
+- An island with the clocks of other time zones, with daylight saving (Settings > Islands). It is there once a clock is added.
+- Ctrl+Win opens the Start menu of Windows, while Win alone stays with Haneul (Settings > Shortcuts).
 - It never looks for updates and has no updater. A new version is built from the source.
 - [What it changes in Windows](docs/SYSTEM-CHANGES.md) is written down, and there are scripts that save and restore it.
 

@@ -110,6 +110,8 @@ pub enum Tick {
     Apps,
     Files,
     Towns,
+    /// Read what Windows knows of the time zones.
+    Zones,
     Rescan,
     /// Switch night light, once the clicks have stopped.
     Night,
@@ -1049,6 +1051,7 @@ impl App {
                     jobs::files(&self.link, q, self.st.cfg.search.everything);
                 }
             }
+            Tick::Zones => jobs::zones(&self.link),
             Tick::Towns => {
                 let q = self.st.draft(Field::Town).trim().to_string();
                 if q.chars().count() >= 2 {
@@ -1852,6 +1855,7 @@ impl App {
                 self.set(|c| c.weather.town = Some(town));
             }
             Msg::Here(..) => self.say(tr("Windows does not tell where you are"), tr("Allow location access for desktop apps")),
+            Msg::Zones(v) => self.zones_came(v),
             Msg::Towns(_, v) => {
                 st.towns = v;
                 self.dirty |= topic::VIEW;
