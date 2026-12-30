@@ -471,9 +471,9 @@ pub fn tr(en: &'static str) -> &'static str {
 pub fn english(shown: &str) -> Option<&'static str> {
     current().texts().one.iter().find(|(_, t)| **t == shown).map(|(en, _)| *en)
 }
-/// Whether every language other than English has this text.
+/// Whether every language other than English has this text, or it is one of our own.
 pub fn known(en: &str) -> bool {
-    LOCALES.iter().skip(1).all(|l| l.texts().one.contains_key(en))
+    crate::name::OWN_TEXTS.contains(&en) || LOCALES.iter().skip(1).all(|l| l.texts().one.contains_key(en))
 }
 
 /// What to understand: English, the language in use, and those the user has a keyboard for.
@@ -788,7 +788,10 @@ mod tests {
                     assert_eq!(key.matches("{}").count(), value.matches("{}").count(), "{}: placeholders: {key}", l.code);
                 }
             }
-            let (a, b): (HashSet<_>, HashSet<_>) = (c.one.keys().collect(), first.one.keys().collect());
+            let own = crate::name::OWN_TEXTS;
+            assert!(l.code != "es" || own.iter().all(|t| c.one.contains_key(t)), "a text of our own is missing in Spanish");
+            let theirs = |t: &'static Texts| t.one.keys().filter(|k| !own.contains(k)).collect::<HashSet<_>>();
+            let (a, b) = (theirs(c), theirs(first));
             assert_eq!(a, b, "{}: not the same texts as {}", l.code, "pl");
             let (a, b): (HashSet<_>, HashSet<_>) = (c.forms.keys().collect(), first.forms.keys().collect());
             assert_eq!(a, b, "{}: not the same forms as {}", l.code, "pl");

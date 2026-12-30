@@ -420,6 +420,8 @@ pub struct General {
     pub clips_key: bool,
     /// Win+S opens our search, not that of Windows.
     pub search_key: bool,
+    /// Ctrl+Win opens the Start menu of Windows, while Win alone opens ours.
+    pub windows_start_key: bool,
     pub clock: Clock,
     pub week: Week,
     /// What months, days and years are counted by.
@@ -1095,6 +1097,7 @@ impl Default for General {
             media_keys: true,
             clips_key: true,
             search_key: true,
+            windows_start_key: true,
             clock: Clock::Auto,
             week: Week::Auto,
             calendar: Calendar::Gregorian,

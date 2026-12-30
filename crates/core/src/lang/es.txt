@@ -605,6 +605,7 @@ Picture… = Imagen…
 No button = Ninguno
 The Windows key still opens Start = La tecla Windows sigue abriendo Inicio
 Use the Start menu of Windows = Usar el menú Inicio de Windows
+Opens the Start menu of Windows = Abre el menú Inicio de Windows
 Win+S still opens this one = Win+S sigue abriendo este
 Where Start opens = Dónde se abre Inicio
 At the pill = En la píldora

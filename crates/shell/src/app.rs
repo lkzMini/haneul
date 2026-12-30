@@ -134,6 +134,8 @@ pub enum Tick {
     TrayMenu,
     /// The Start menu of Windows is there although the key is ours.
     Start,
+    /// It was asked for, and waits for the keys to be let go.
+    Theirs,
     /// Has a program done something about the click on its message?
     Answer,
 }
@@ -334,6 +336,8 @@ pub struct App {
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
     pub game: bool,
+    /// A game is in front, also when the settings say not to step aside for it.
+    pub playing: bool,
     /// Windows is in Xbox mode, which has no place for a taskbar.
     xbox: bool,
     /// The taskbar of Explorer that knows of us.
@@ -518,6 +522,7 @@ impl App {
             reached: vec![],
             revealed: None,
             game: false,
+            playing: false,
             xbox: false,
             explorer: taskbar::main_bar(),
             rooms: taskbar::Rooms::now(),
@@ -1141,6 +1146,7 @@ impl App {
             }
             Tick::TrayMenu => self.tray_foreground(true),
             Tick::Start => self.replace_start(),
+            Tick::Theirs => self.open_theirs(),
             Tick::Answer => {
                 if let Some((id, _)) = self.unanswered.take().filter(|u| u.1 == wins::foreground()) {
                     self.bring_any(&id);
@@ -2209,6 +2215,7 @@ impl App {
         keys::WIN_ONLY.store(win_only, Relaxed);
         keys::WIN.store(on && g.win_key, Relaxed);
         keys::THEIR_START.store(self.st.cfg.search.windows_start, Relaxed);
+        keys::CTRL_WIN.store(on && !self.playing && g.win_key && g.windows_start_key && !self.st.cfg.search.windows_start, Relaxed);
         let alt_tab = !self.run.trial && g.alt_tab;
         keys::ALT_TAB.store(alt_tab, Relaxed);
         keys::SAME_APP.store(alt_tab && self.st.cfg.switcher.same_app, Relaxed);
@@ -2473,6 +2480,9 @@ impl App {
                 self.take_over();
             }
             self.dirty |= topic::CLOCK;
+        }
+        if std::mem::replace(&mut self.playing, game || front_is_game) != self.playing {
+            self.take_keys();
         }
         for s in &mut self.screens {
             let there = matches!(s.edge, Edge::Top | Edge::Right) && self.st.hide_on(s.m.id) != Hide::Never;
@@ -3410,7 +3420,7 @@ impl App {
         let g = |c: &Config| {
             let g = &c.general;
             let hides: Vec<Hide> = self.st.displays.iter().map(|d| c.bar.hide_on(&d.key)).collect();
-            let keys = (g.win_key, c.search.windows_start, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, g.search_key);
+            let keys = (g.win_key, c.search.windows_start, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, g.search_key, g.windows_start_key);
             (hides, g.replace_taskbar, keys, c.home.notifications, c.bar.reserve_space, c.bar.hide, c.bar.backing)
         };
         if g(&was) != g(&now) {
