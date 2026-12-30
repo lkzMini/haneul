@@ -106,6 +106,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\snapshot.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\restore.ps1            # shows, changes nothing
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\restore.ps1 -Apply     # puts it back
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\test-roundtrip.ps1     # scratch key only
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\test-files.ps1         # temporary folder only
 ```
 
 `restore.ps1` takes the newest snapshot, or the one given with `-Snapshot <folder>`. The scripts need only the folder
@@ -126,5 +127,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\test-roundtrip.p
   wallpaper or your notes in `%LOCALAPPDATA%\Smooth`.
 - Taskbar, wallpaper and night light values are read by Windows when you sign in. Night light may ignore an older record;
   then its switch in Settings does it.
+- File attributes such as read-only or hidden are not saved. A file that is still there keeps its own; one that was
+  deleted comes back without.
+- If `settings.json` of Claude Code was deleted, only its `statusLine` comes back, not the rest of the file.
+- Putting back the live taskbar, power plan and power mode has not been tested: that would change real settings.
 - Traces Windows keeps of every program that runs (Prefetch, UserAssist, tray icon settings) are not covered.
 - `snapshots/` is private and not in git: it holds copies of the wallpaper and of Smooth's data.
