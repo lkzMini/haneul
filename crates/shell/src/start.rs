@@ -77,9 +77,12 @@ impl App {
     }
     /// Open the Start menu of Windows, or close it if it is open. With a key still down it would be another shortcut.
     pub fn open_theirs(&mut self) {
-        let Some(since) = self.theirs.asked.take() else { return };
+        let Some(since) = self.theirs.asked.take() else {
+            // Only for the log: what became of it.
+            return keys::log(&format!("a moment later: open {}, in front {}", wins::start_open(), wins::start_host(wins::foreground())));
+        };
         if self.run.trial || self.run.hands_off || self.playing || since.elapsed() > LET_GO {
-            return;
+            return keys::log(&format!("given up after {} ms, game {}", since.elapsed().as_millis(), self.playing));
         }
         if keys::busy() {
             self.theirs.asked = Some(since);
@@ -87,12 +90,20 @@ impl App {
         }
         self.close(false);
         self.theirs.wanted = (!wins::start_open()).then(|| (Instant::now(), false));
-        taskbar::open_start();
+        let sent = taskbar::open_start();
+        if keys::logs() {
+            keys::log(&format!("taken, open before {}, Windows took Ctrl+Esc {sent}", self.theirs.wanted.is_none()));
+            self.after(Tick::Theirs, 700);
+        }
     }
     /// Another window came to the front, or it is time for another look.
     pub fn replace_start(&mut self) {
         let welcome = !self.st.cfg.general.win_key || self.st.cfg.search.windows_start;
-        let wanted = self.theirs.wanted.is_some() && self.theirs.is_wanted(wins::start_host(wins::foreground()));
+        let wanted = self.theirs.wanted.is_some() && {
+            // The keyboard goes from one of its windows to the next, and for a moment nowhere.
+            let there = wins::start_host(wins::foreground()) || wins::start_open();
+            self.theirs.is_wanted(there)
+        };
         if self.run.trial || self.run.hands_off || welcome || wanted || self.theirs.next.is_none() && !wins::start_host(wins::foreground()) {
             self.theirs.tries = 0;
             return;

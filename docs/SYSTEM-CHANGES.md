@@ -76,6 +76,7 @@ covered because you asked for it and because a new wallpaper can change them.
 | `%TEMP%\smooth-<pid>-start.json` | Reading the Start layout; deleted at once | `platform/src/apps.rs:702-723` | Yes | No, temporary |
 | Shortcuts in `%APPDATA%\Microsoft\Windows\Recent` are deleted | "Remove from list" on a recent document | `platform/src/apps.rs:732-742`; `shell/src/acts.rs:679` | No | **No** |
 | Files go to the recycle bin; the bin is emptied | Dragging there; "Empty" | `platform/src/util.rs:465-484`; `shell/src/acts.rs:292` | No | **No** |
+| `ctrl-win.txt` in the data folder (Haneul) | Only while the variable `HANEUL_CTRL_WIN_LOG` is set. It says what became of Ctrl+Win, never which other keys were pressed | `platform/src/keys.rs` (`log`) | No | Yes, with the folder |
 
 The list of notifications (`wpndatabase.db`) is opened read-only (`platform/src/sqlite.rs:18`, `:30`). Clearing
 notifications in Smooth does remove them from Windows (`platform/src/notify.rs:208-219`). Not covered.

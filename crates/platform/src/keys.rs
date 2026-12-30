@@ -88,6 +88,8 @@ struct Pair {
     both: bool,
     /// Nothing else has happened since the first of them.
     clean: bool,
+    /// What made something else of it, for the log.
+    why: &'static str,
     at: u32,
 }
 impl Pair {
@@ -96,6 +98,11 @@ impl Pair {
     /// A key that is held repeats. After a longer silence it was let go of where we could not see it.
     const SILENCE: u32 = 2000;
 
+    fn spoil(&mut self, why: &'static str) {
+        if std::mem::take(&mut self.clean) {
+            self.why = why;
+        }
+    }
     /// Whether to keep Windows from taking this for Win alone, and whether that was the shortcut. `other`: Alt or Shift is held.
     fn step(&mut self, vk: u16, down: bool, on: &On, now: u32, injected: bool, other: bool) -> (bool, bool) {
         let bit = match VIRTUAL_KEY(vk) {
@@ -105,15 +112,22 @@ impl Pair {
             VK_RWIN => 0b1000,
             _ => 0,
         };
-        let alone = on.ctrl_win && !on.busy && !other;
-        self.clean &= alone;
+        let not = match () {
+            _ if !on.ctrl_win => "switched off, or a game is in front",
+            _ if on.busy => "another key or a mouse button was down",
+            _ if other => "Alt or Shift was down",
+            _ => "",
+        };
+        if !not.is_empty() {
+            self.spoil(not);
+        }
         // Remapping tools send Ctrl to keep Start closed, and Win for keys that are none.
         if bit == 0 || injected {
-            self.clean = false;
+            self.spoil(if injected { "a program sent a key" } else { "another key was pressed" });
             return (false, false);
         }
         if self.held != 0 && now.wrapping_sub(self.at) >= Self::SILENCE {
-            self.clean = false;
+            self.spoil("nothing was heard of the keys for too long");
             if down {
                 self.held = 0;
             }
@@ -121,7 +135,7 @@ impl Pair {
         self.at = now;
         if down {
             if self.held == 0 {
-                (self.both, self.clean) = (false, alone);
+                (self.both, self.clean, self.why) = (false, not.is_empty(), not);
             }
             self.held |= bit;
             self.both |= self.held & Self::CTRL != 0 && self.held & Self::WIN != 0;
@@ -130,6 +144,10 @@ impl Pair {
         let ours = self.clean && self.both && self.held & bit != 0;
         self.held &= !bit;
         (ours && bit & Self::WIN != 0, ours && self.held == 0)
+    }
+    /// Why it was not the shortcut, once the last one is let go.
+    fn failed(&self, down: bool) -> Option<&'static str> {
+        (!down && self.held == 0 && self.both && !self.clean).then_some(self.why)
     }
     /// Both are down and it may still become the shortcut.
     fn hopeful(&self) -> bool {
@@ -574,6 +592,20 @@ pub fn pasting_by_hand() -> bool {
     [VK_CONTROL, VK_V].iter().all(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
 }
 
+/// Whether to write down what becomes of Ctrl+Win. Only for finding out why it does nothing: nobody sets this by chance.
+pub fn logs() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os(crate::names::LOG).is_some())
+}
+/// Never which other keys were pressed.
+pub fn log(what: &str) {
+    use std::io::Write;
+    if logs() {
+        let f = std::fs::File::options().create(true).append(true).open(crate::util::data_dir().join("ctrl-win.txt"));
+        let _ = f.and_then(|mut f| writeln!(f, "{} ms: {what}", unsafe { GetTickCount64() }));
+    }
+}
+
 /// Was a mouse button pressed since the last time somebody asked, or is one down?
 fn clicked() -> bool {
     // All of them, so that each forgets.
@@ -608,7 +640,7 @@ unsafe extern "system" fn mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
         let moved = w.0 as u32 == WM_MOUSEMOVE;
         if !moved {
-            STATE.with_borrow_mut(|(m, _)| m.pair.clean = false);
+            STATE.with_borrow_mut(|(m, _)| m.pair.spoil("the mouse was used"));
         }
         // Both may have been let go of where we could not see it.
         if !moved || !held(&[VK_CONTROL, VK_LWIN, VK_RWIN]) {
@@ -687,7 +719,13 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 let v = STATE.with_borrow_mut(|(m, _)| m.step(vk, down, &on, k.time, injected));
                 if !watch_mouse(STATE.with_borrow(|(m, _)| m.pair.hopeful())) {
                     // Nobody would tell a click from none.
-                    STATE.with_borrow_mut(|(m, _)| m.pair.clean = false);
+                    STATE.with_borrow_mut(|(m, _)| m.pair.spoil("Windows does not let us look at the mouse"));
+                }
+                if logs() {
+                    let not = STATE.with_borrow(|(m, _)| m.pair.failed(down));
+                    if let Some(why) = not {
+                        crate::util::thread("log", move || log(&format!("not taken: {why}")));
+                    }
                 }
                 if v.key == Some(Key::Native(VK_S.0, true)) {
                     SNIP.store(GetTickCount64(), Relaxed);
@@ -1316,8 +1354,9 @@ mod tests {
             let mut m = Machine::default();
             run(&mut m, &PAIR, &keys[..2]);
             assert!(m.pair.hopeful(), "only then does anybody look at the mouse");
-            m.pair.clean = false;
+            m.pair.spoil("mouse");
             assert_eq!(theirs(&run(&mut m, &PAIR, &keys[2..])), 0);
+            assert_eq!(m.pair.failed(false), Some("mouse"), "the log says why");
             assert!(!m.pair.hopeful());
             // The next time it works again.
             assert_eq!(theirs(&run(&mut m, &PAIR, &keys)), 1);
