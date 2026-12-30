@@ -88,6 +88,7 @@ pub fn arrange(windows: &[Window], groups: &[Group]) -> Vec<Section> {
 
 /// Puts a rule in the named group, creating it at the end if needed, and removes it from any other group.
 pub fn assign(groups: &mut Vec<Group>, name: &str, rule: Rule) {
+    let rule = Rule { app: rule.app.trim().to_string(), title: rule.title.trim().to_string() };
     if rule.app.is_empty() && rule.title.is_empty() {
         return;
     }
@@ -293,6 +294,22 @@ mod tests {
         let before = groups.clone();
         assign(&mut groups, "Ignored", Rule::default());
         assert_eq!(groups, before);
+    }
+
+    #[test]
+    fn assigning_trims_rules_and_ignores_blank_ones() {
+        let mut groups = vec![group("Chat", vec![rule("discord.exe", "")])];
+        let before = groups.clone();
+        for name in ["Chat", "New", ""] {
+            assign(&mut groups, name, rule("  ", " \t "));
+            assert_eq!(groups, before);
+        }
+        assign(&mut groups, "Chat", rule(" Discord.exe ", " "));
+        assert_eq!(groups, before, "the same rule with spaces is not another one");
+        assign(&mut groups, "Web", rule(" brave.exe ", " Rust news "));
+        assert_eq!(groups[1], group("Web", vec![rule("brave.exe", "Rust news")]));
+        assign(&mut groups, " ", rule(" discord.exe", "  "));
+        assert_eq!(groups[0].rules, vec![]);
     }
 
     #[test]
