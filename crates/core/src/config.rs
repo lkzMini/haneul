@@ -237,8 +237,6 @@ pub enum Island {
     /// What is still to be done.
     Todo,
     Timer,
-    /// What plays, with the keys for it.
-    Music,
 }
 
 impl Island {
@@ -261,7 +259,6 @@ impl Island {
         Island::Clocks,
         Island::Todo,
         Island::Timer,
-        Island::Music,
     ];
     /// Those that measure the computer.
     pub fn meter(self) -> bool {
@@ -269,7 +266,7 @@ impl Island {
     }
     /// Those that show all they have on a wide panel.
     pub fn card(self) -> bool {
-        matches!(self, Island::Clocks | Island::Todo | Island::Timer | Island::Music)
+        matches!(self, Island::Clocks | Island::Todo | Island::Timer)
     }
     /// The pill, the apps and the clock are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
@@ -606,6 +603,7 @@ pub struct OnScreen {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hide: Option<Hide>,
     /// Islands that are left out there.
+    #[serde(deserialize_with = "known")]
     pub without: Vec<Island>,
     /// Another edge than that of the others.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -784,7 +782,7 @@ impl Bar {
                     (Edge::Bottom, false, Rows { middle: middle.into_iter().flatten().collect(), ..Default::default() })
                 }
                 Place::Right => (Edge::Top, false, Rows { middle: vec![Cpu, Memory, Gpu, Disk, Network], ..Default::default() }),
-                Place::Left => (Edge::Left, true, Rows { left: vec![Clocks, Todo, Timer, Music], ..Default::default() }),
+                Place::Left => (Edge::Left, true, Rows { left: vec![Clocks, Todo, Timer], ..Default::default() }),
                 Place::Other => continue,
             };
             self.on_screen(key, |s| *s = OnScreen { edge: Some(edge), panel, rows: Some(rows), ..Default::default() });
@@ -1663,6 +1661,13 @@ mod tests {
         assert!(c.bar.suggested);
     }
     #[test]
+    fn the_music_island_that_was_is_left_out() {
+        let c = Config::parse("[bar]\nleft = [\"music\", \"cpu\"]\n[bar.screens.x]\nwithout = [\"music\"]\n[bar.screens.x.rows]\nleft = [\"clocks\", \"todo\", \"timer\", \"music\"]");
+        assert_eq!(c.bar.screens["x"].rows.as_ref().unwrap().left, [Island::Clocks, Island::Todo, Island::Timer]);
+        assert!(c.bar.screens["x"].without.is_empty());
+        assert!(c.bar.left.contains(&Island::Cpu));
+    }
+    #[test]
     fn screens_of_their_own() {
         use Island::*;
         let mut c = Config::default();
@@ -1671,7 +1676,7 @@ mod tests {
         assert_eq!((c.bar.edge_on("mid"), c.bar.edge_on("l"), c.bar.edge_on("r"), c.bar.edge_on("up")), (Edge::Bottom, Edge::Left, Edge::Top, c.bar.edge));
         assert_eq!(c.bar.screens["r"].rows.as_ref().unwrap().middle, [Cpu, Memory, Gpu, Disk, Network]);
         assert!(c.bar.screens["l"].panel && !c.bar.screens.contains_key("up"));
-        assert!(c.bar.anywhere(Music) && c.bar.zone(Music).is_none());
+        assert!(c.bar.anywhere(Timer) && c.bar.zone(Timer).is_none());
         // It survives the file, and names of islands that nobody knows do not lose the rest.
         assert_eq!(Config::parse(&c.text().unwrap()), c);
         let odd = Config::parse("[bar.screens.x.rows]\nmiddle = [\"cpu\", \"teapot\", \"cpu\", \"disk\"]");

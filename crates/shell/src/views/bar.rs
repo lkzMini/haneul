@@ -244,7 +244,6 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
     match i {
         Island::Todo => Some((tr("To do").into(), Act::Todos)),
         Island::Timer => Some((tr("Timer").into(), Act::Toggle(What::Home))),
-        Island::Music => Some((tr("Music").into(), Act::Media(smooth_platform::media::Cmd::Toggle))),
         Island::Pill => Some(match st.pill(monitor) {
             Pill::Toast => super::note::whole(st.toast.as_ref()?),
             Pill::Agents => match st.busy_agents()[..] {
@@ -716,10 +715,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Timer => {
             let time = st.timer.as_ref().map(|t| t.shown().0).unwrap_or_default();
             return sign_and_word(f, g::TIMER, &time);
-        }
-        Island::Music => {
-            let glyph = if st.track.as_ref().is_some_and(|t| t.playing) { g::PAUSE } else { g::PLAY };
-            return sign_and_word(f, glyph, "");
         }
         Island::Pill if f.down => return brief(f, st, st.pill(ctx.monitor)),
         Island::Pill => return pill(f, st, ctx),

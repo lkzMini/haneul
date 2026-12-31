@@ -343,7 +343,6 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Clocks => tr("World clocks"),
         Island::Todo => tr("To do"),
         Island::Timer => tr("Timer"),
-        Island::Music => tr("Music"),
     }
 }
 
@@ -696,7 +695,7 @@ fn shape(l: &mut List, key: &str) {
     if bar.edge_on(key).upright() {
         let (on, key) = (own.panel, key.to_owned());
         let act = Act::Set(Rc::new(move |c: &mut Config| c.bar.on_screen(&key, |s| s.panel = !on)));
-        l.switch(tr("Wide panel"), tr("Clocks, tasks, timer and music show all they have"), on, act);
+        l.switch(tr("Wide panel"), tr("Clocks, tasks and timer show all they have"), on, act);
     }
     let (on, key) = (own.rows.is_some(), key.to_owned());
     l.switch(tr("Islands of its own"), tr("Choose and arrange them on the Islands page"), on, Act::Set(Rc::new(move |c| c.bar.own_rows(&key, !on))));

@@ -1736,7 +1736,7 @@ pub mod tests {
         st.cfg.suggest(&st.displays.clone().iter().map(|d| (d.key.as_str(), d.place)).collect::<Vec<_>>());
         let on = |st: &State, m| st.islands_on(m).collect::<Vec<_>>();
         assert_eq!((st.edge(1), st.edge(2), st.edge(3), st.wide(2), st.wide(3)), (Edge::Bottom, Edge::Left, Edge::Top, true, false));
-        assert_eq!(on(&st, 2), [Clocks, Todo, Timer, Music, Pill]);
+        assert_eq!(on(&st, 2), [Clocks, Todo, Timer, Pill]);
         assert_eq!(on(&st, 3), [Cpu, Memory, Gpu, Disk, Network, Pill]);
         // The pill that nobody put there is not seen until it has something to tell.
         assert!(st.pill_away(2) && st.pill_away(3) && !st.pill_away(1));

@@ -98,7 +98,6 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Clocks) => CLOCK,
         What::Island(I::Todo) => LISTS,
         What::Island(I::Timer) => TIMER,
-        What::Island(I::Music) => MEDIA | PLAYERS,
         What::Island(I::Desktops) => APPS,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Memory) => MEMORY,

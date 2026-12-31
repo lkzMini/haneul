@@ -5,7 +5,6 @@ use crate::ui::{g, Kind, Ui};
 use smooth_core::config::Island;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
-use smooth_platform::media::Cmd;
 
 /// How wide such a panel is, in units of the interface.
 pub const PANEL_W: f32 = 240.0;
@@ -29,7 +28,6 @@ pub fn height(st: &State, i: Island) -> f32 {
             n => HEAD + n.min(TASKS) as f32 * ROW + if n > TASKS { 20.0 } else { 0.0 },
         },
         Island::Timer => HEAD + 44.0 + if st.timer.is_some() { 36.0 } else { 0.0 },
-        Island::Music => HEAD + if st.track.is_some() { 80.0 } else { ROW },
         _ => 0.0,
     };
     if inner > 0.0 {
@@ -47,10 +45,6 @@ pub fn draw(ui: &mut Ui, i: Island, r: Rect) {
         Island::Timer => {
             head(ui, &mut a, tr("Timer"));
             timer(ui, a)
-        }
-        Island::Music => {
-            head(ui, &mut a, tr("Music"));
-            music(ui, a)
         }
         _ => {}
     }
@@ -123,23 +117,4 @@ fn timer(ui: &mut Ui, mut a: Rect) {
     ui.button(keys.cut_left(each).inset(0.0, 2.0), Some(glyph), label, Kind::Normal, Act::TimerPause);
     keys.cut_left(8.0);
     ui.button(keys.inset(0.0, 2.0), Some(g::CLOSE), tr("End"), Kind::Normal, Act::TimerStop);
-}
-
-fn music(ui: &mut Ui, mut a: Rect) {
-    let (st, c) = (ui.st, ui.c);
-    let Some(t) = &st.track else { return ui.text(tr("Nothing is playing"), a.cut_top(ROW), 13.0, 400, c.faint) };
-    ui.text(&t.title, a.cut_top(20.0), 14.0, 600, c.text);
-    let artist = if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist };
-    ui.text(artist, a.cut_top(18.0), 12.5, 400, c.dim);
-    a.cut_top(8.0);
-    let keys = a.cut_top(34.0);
-    let key = |x: f32| rect(keys.cx() + x - 17.0, keys.y, 34.0, 34.0);
-    if t.can_prev {
-        ui.icon_button(key(-46.0), g::PREV, tr("Previous"), Act::Media(Cmd::Prev));
-    }
-    let (glyph, label) = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
-    ui.icon_button(key(0.0), glyph, label, Act::Media(Cmd::Toggle));
-    if t.can_next {
-        ui.icon_button(key(46.0), g::NEXT, tr("Next"), Act::Media(Cmd::Next));
-    }
 }

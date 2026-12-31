@@ -40,7 +40,7 @@ pub const OWN_TEXTS: &[&str] = &[
     "Seoul",
     "As on the others",
     "Wide panel",
-    "Clocks, tasks, timer and music show all they have",
+    "Clocks, tasks and timer show all they have",
     "Islands of its own",
     "Choose and arrange them on the Islands page",
     "Suggested layout",

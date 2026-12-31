@@ -29,10 +29,10 @@ Changes from 29 to 31 December 2026.
   with one click. The desktop you are on stays. It asks Explorer through its undocumented interfaces, from outside, with
   nothing put into any process; only on Windows 11 24H2 with a current update or later, elsewhere it says that it did not
   work. A title bar does not offer it: many programs draw their own, which has no menu of Windows to add to.
-- Three islands: tasks, timer and music. On an upright bar set to *Wide panel* they, and the clocks, show all they have.
+- Two islands: tasks and timer. On an upright bar set to *Wide panel* they, and the clocks, show all they have.
 - A suggested layout, put there once when there are screens beside the main one and none has been set up, and again with
   *Settings → Bar → Suggested layout*: apps, clock and controls on the main screen; processor, memory, graphics card, disks and
-  network along the top of the one to the right; a panel with the time of Korea, tasks, timer and music on the one to the left.
+  network along the top of the one to the right; a panel with the time of Korea, tasks and timer on the one to the left.
   It switches the bar on for every screen.
 
 ### Changed
@@ -49,4 +49,5 @@ Changes from 29 to 31 December 2026.
 
 ### Removed
 
+- The music island and its card: the pill already shows what plays, and does it better. Settings that have it are read without it.
 - The updater: the request to GitHub, the download, the settings for it and the news about a version.
