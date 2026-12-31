@@ -1,5 +1,6 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
+pub mod cards;
 pub mod clips;
 pub mod find;
 pub mod home;
@@ -95,6 +96,9 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Tray) | What::Widget(I::Tray) => TRAY | ICONS,
         What::Island(I::ShowDesktop) => 0,
         What::Island(I::Clocks) => CLOCK,
+        What::Island(I::Todo) => LISTS,
+        What::Island(I::Timer) => TIMER,
+        What::Island(I::Music) => MEDIA | PLAYERS,
         What::Island(I::Desktops) => APPS,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Memory) => MEMORY,

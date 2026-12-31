@@ -730,7 +730,7 @@ impl App {
 
     /// The pill of an upright bar says in full what has just begun, before it goes on in short.
     fn tell(&mut self) {
-        let news = self.st.cfg.bar.edge.upright().then(|| self.st.pill_news()).flatten();
+        let news = self.screens.iter().any(|s| s.edge.upright()).then(|| self.st.pill_news()).flatten();
         if news != self.told {
             self.st.told_until = news.is_some().then(|| Instant::now() + TOLD);
             self.told = news;
@@ -851,7 +851,7 @@ impl App {
             self.cancel(Tick::Line);
         }
         self.sings = sings;
-        if self.st.cfg.bar.zone(Island::Desktops).is_none() && self.st.cfg.bar.scrolling != Scrolling::Desktops {
+        if !self.st.cfg.bar.anywhere(Island::Desktops) && self.st.cfg.bar.scrolling != Scrolling::Desktops {
             self.to.desks = None;
         } else if self.to.desks.is_none() {
             self.to.desks = os::desks::watch(self.link.post(Msg::Desks));
@@ -1136,7 +1136,7 @@ impl App {
                 if !self.st.cfg.feeds.github.is_empty() {
                     jobs::github(&self.link, &self.st.cfg.feeds.github);
                     // On the bar it is looked at all the time.
-                    let minutes = if self.st.cfg.bar.zone(Island::Github).is_some() { 15 } else { 60 };
+                    let minutes = if self.st.cfg.bar.anywhere(Island::Github) { 15 } else { 60 };
                     self.after(Tick::Github, minutes * 60_000);
                 }
             }
@@ -1148,7 +1148,7 @@ impl App {
                     _ => Audience::Nobody,
                 };
                 jobs::limits(&self.link, &self.st.cfg.ai, by);
-                self.after(Tick::Limits, if self.st.cfg.bar.zone(Island::Ai).is_some() { 60_000 } else { 600_000 });
+                self.after(Tick::Limits, if self.st.cfg.bar.anywhere(Island::Ai) { 60_000 } else { 600_000 });
             }
             Tick::Agents => {
                 Maker::ALL.into_iter().for_each(|by| self.look_at_agents(by));
@@ -2057,7 +2057,7 @@ impl App {
     pub fn wallpaper(&self) {
         let glass = self.wallpaper_glass();
         // The accent colour needs the main screen only.
-        let n = if glass || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
+        let n = if glass || self.st.cfg.bar.anywhere(Island::Wallpaper) { self.screens.len() } else { 1 };
         let v = self.screens.iter().take(n).map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect();
         jobs::wallpaper(&self.link, v, glass);
     }
@@ -2070,10 +2070,29 @@ impl App {
             self.st.displays = displays;
             self.dirty = topic::ALL;
         }
+        self.suggest_once();
         match self.run.screens {
             0 => self.with_bar(&self.st.cfg).into_iter().map(|n| all[n].clone()).collect(),
             bits => all.into_iter().enumerate().filter(|(n, _)| bits >> n & 1 == 1).map(|m| m.1).collect(),
         }
+    }
+    /// The first time there are screens beside the main one and nobody has set up any of them, the layout for that is put
+    /// there to start from.
+    fn suggest_once(&mut self) {
+        let bar = &self.st.cfg.bar;
+        let beside = self.st.displays.iter().any(|d| matches!(d.place, smooth_core::config::Place::Left | smooth_core::config::Place::Right));
+        if bar.suggested || !bar.screens.is_empty() || !beside || self.run.trial || self.run.hands_off || self.run.screens != 0 {
+            return;
+        }
+        let screens: Vec<(&str, smooth_core::config::Place)> = self.st.displays.iter().map(|d| (d.key.as_str(), d.place)).collect();
+        self.st.cfg.suggest(&screens);
+        self.unsaved.config = true;
+        self.after(Tick::Save, 400);
+        self.look_at_clocks(false);
+    }
+    /// Where the bar of each screen stands, and how.
+    fn shapes(&self, bar: &smooth_core::config::Bar) -> Vec<(Edge, bool)> {
+        self.screens.iter().map(|s| self.st.shape_in(bar, s.m.id)).collect()
     }
     fn with_bar(&self, c: &Config) -> Vec<usize> {
         c.bar.bars(&self.st.displays.iter().map(|d| d.key.as_str()).collect::<Vec<_>>())
@@ -2082,16 +2101,18 @@ impl App {
         self.screens.clear();
         // A game that changes the resolution brings us here while it has the screen.
         let full = wins::fullscreen(wins::foreground());
-        for m in self.monitors() {
+        let monitors = self.monitors();
+        // What a screen shows depends on which others there are, so they are noted before any of them is made.
+        self.st.main = monitors.first().map_or(0, |m| m.id);
+        self.st.monitor = self.st.main;
+        self.st.bars = monitors.iter().map(|m| m.id).collect();
+        for m in monitors {
             let game = self.game && taken(full.as_slice(), m.id);
             self.screens.push(Overlay::new(&self.gfx, &self.st, &m, full == Some(m.id), game)?);
         }
         for s in &self.screens {
             crate::drop::accept(s.input);
         }
-        self.st.monitor = self.screens.first().map_or(0, |s| s.m.id);
-        self.st.main = self.st.monitor;
-        self.st.bars = self.screens.iter().map(|s| s.m.id).collect();
         self.st.sizes = self.screens.iter().map(|s| (s.m.id, s.ctx.w, s.ctx.h)).collect();
         // The one that told may be gone.
         self.st.told_on = None;
@@ -2318,8 +2339,8 @@ impl App {
         let c = &self.st.cfg;
         // Nothing else tells that a window was maximised by its button. A hidden bar at the top or the right has to know it
         // too, to leave the window in front its buttons.
-        let follow = |h: Hide| h == Hide::Covered || h == Hide::Always && matches!(c.bar.edge, Edge::Top | Edge::Right);
-        wins::FOLLOW.store(c.bar.backing == Backing::Filled || self.screens.iter().any(|s| follow(self.st.hide_on(s.m.id))), Relaxed);
+        let follow = |h: Hide, e: Edge| h == Hide::Covered || h == Hide::Always && matches!(e, Edge::Top | Edge::Right);
+        wins::FOLLOW.store(c.bar.backing == Backing::Filled || self.screens.iter().any(|s| follow(self.st.hide_on(s.m.id), s.edge)), Relaxed);
         let on = c.bar.reserve_space && !c.bar.hidden && c.general.replace_taskbar && !self.run.trial && !self.xbox;
         for s in &mut self.screens {
             s.reserve(&self.st, on && self.st.hide_on(s.m.id) == Hide::Never);
@@ -3483,7 +3504,7 @@ impl App {
             }
             self.after(Tick::Restyle, 25);
         }
-        if was.general.size != now.general.size || was.bar.edge != now.bar.edge || self.with_bar(&was) != self.with_bar(&now) {
+        if was.general.size != now.general.size || self.shapes(&was.bar) != self.shapes(&now.bar) || self.with_bar(&was) != self.with_bar(&now) {
             let open = self.shown.panel.clone();
             self.start_over();
             // Stay in what is open while trying things out.
@@ -3595,7 +3616,7 @@ impl App {
             self.st.traffic.clear();
             self.later(Tick::Stats, 0);
         }
-        let shows = |c: &Config, i| c.bar.zone(i).map(|_| (c.bar.disk, c.bar.gpu, c.bar.card.clone()));
+        let shows = |c: &Config, i| c.bar.anywhere(i).then(|| (c.bar.disk, c.bar.gpu, c.bar.card.clone()));
         if [Island::Disk, Island::Gpu].into_iter().any(|i| shows(&now, i).is_some() && shows(&now, i) != shows(&was, i)) {
             self.looks = 0;
             self.later(Tick::Stats, 0);
@@ -3603,7 +3624,7 @@ impl App {
         if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.growth != now.bar.growth || was.bar.icon_size != now.bar.icon_size {
             self.after(Tick::Restyle, 0);
         }
-        if now.bar.zone(Island::Wallpaper).is_some() && was.bar.zone(Island::Wallpaper).is_none() {
+        if now.bar.anywhere(Island::Wallpaper) && !was.bar.anywhere(Island::Wallpaper) {
             self.wallpaper();
         }
         self.dirty = topic::ALL;

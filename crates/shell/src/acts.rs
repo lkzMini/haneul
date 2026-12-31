@@ -122,7 +122,7 @@ impl App {
                         self.close(false);
                         self.before = before;
                         if let Some((was, is)) = was.zip(self.screen(at.monitor).and_then(|s| s.resting_island(&self.st, i))) {
-                            point = crate::layout::follow_island(self.st.cfg.bar.edge, point, was, is);
+                            point = crate::layout::follow_island(self.st.edge(at.monitor), point, was, is);
                         }
                     }
                 }
@@ -145,6 +145,11 @@ impl App {
                     let from = (floats(&self.st, &w) || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
+            }
+            Act::Todos => {
+                self.set_field(None);
+                self.st.tab = Tab::Todo;
+                self.open(What::Home, Some(at.monitor), None);
             }
             Act::Close => self.close(true),
             // The menu has the keyboard at the moment.
@@ -930,7 +935,7 @@ impl App {
             let mut point = (at.x, at.y);
             if screen.edge.upright() && matches!(at.slot, Slot::Bar(_)) {
                 // Programs open their menus at that point, above or below it. This way it is beside the bar.
-                let s = Seat { off: crate::layout::strip(&self.st), ..screen.seat(rect(at.x, at.y, 0.0, 0.0)) };
+                let s = Seat { off: crate::layout::strip(&self.st, screen.m.id), ..screen.seat(rect(at.x, at.y, 0.0, 0.0)) };
                 let r = screen.edge.place((screen.ctx.w, screen.ctx.h), s);
                 point = (r.x, r.y);
             }

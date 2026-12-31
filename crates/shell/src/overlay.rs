@@ -99,7 +99,7 @@ pub fn place_of(st: &State, sh: &Shared, ctx: Ctx, p: &Panel, apps: Option<Rect>
     let s = views::size(st, sh, ctx, &p.what);
     match &p.what {
         What::Switcher if st.cfg.switcher.place == SwitcherAt::Bar => {
-            let (edge, screen) = (st.cfg.bar.edge, (ctx.w, ctx.h));
+            let (edge, screen) = (st.edge(ctx.monitor), (ctx.w, ctx.h));
             let middle = Seat { at: edge.turn(screen).0 / 2.0, ..Default::default() };
             layout::above(st, ctx, edge.place(screen, middle), s, 10.0)
         }
@@ -292,7 +292,7 @@ impl Overlay {
     /// `covered`: something is full screen there, so it starts out of sight. `game`: as after `vanish`.
     pub fn new(gfx: &Rc<Gfx>, st: &State, m: &Monitor, covered: bool, game: bool) -> Result<Overlay> {
         let (show, input) = win::pair(m.x, m.y, m.w, m.h)?;
-        Self::inside(gfx, st, m, show, input, st.cfg.bar.edge, covered, game).inspect_err(|_| {
+        Self::inside(gfx, st, m, show, input, st.edge(m.id), covered, game).inspect_err(|_| {
             win::destroy(input);
             win::destroy(show);
         })
@@ -325,7 +325,7 @@ impl Overlay {
             show,
             reach: if edge.upright() { m.w } else { m.h },
             edge,
-            depth: layout::strip(st),
+            depth: layout::strip(st, m.id),
             input,
             input_bounds: (0, 0, 1, 1),
             gfx: gfx.clone(),
@@ -465,7 +465,7 @@ impl Overlay {
             self.forget_strip();
             return;
         }
-        let deep = (layout::strip(st) * self.scale).round() as i32;
+        let deep = (layout::strip(st, self.m.id) * self.scale).round() as i32;
         self.strip.get_or_insert_with(|| Strip::new(self.show, win::STRIP)).set(&self.m, self.edge, deep);
     }
     /// Reserve the strip again if Explorer dropped it from this screen's work area. As a new one, since the old one may still
@@ -475,7 +475,7 @@ impl Overlay {
         if self.strip.is_none() || !smooth_platform::taskbar::calm(Duration::from_secs(1)) {
             return;
         }
-        let deep = (layout::strip(st) * self.scale).round() as i32;
+        let deep = (layout::strip(st, self.m.id) * self.scale).round() as i32;
         let Some(work) = smooth_platform::taskbar::work_area(self.m.id) else { return };
         if ask_again(&mut self.strip_tries, smooth_platform::taskbar::strip_uncovered(work, &self.m, self.edge, deep)) {
             self.strip = None;
@@ -484,7 +484,7 @@ impl Overlay {
     }
     /// The part of the monitor the bar needs, down to the edge: `left, top, right, bottom`.
     pub fn area(&self, st: &State) -> (i32, i32, i32, i32) {
-        let r = strip_rect(&self.m, self.edge, ((st.cfg.bar.distance + views::bar::PILL_H) * self.scale).round() as i32);
+        let r = strip_rect(&self.m, self.edge, ((st.cfg.bar.distance + st.thick(self.m.id)) * self.scale).round() as i32);
         (r.left, r.top, r.right, r.bottom)
     }
     pub fn forget_strip(&mut self) {
@@ -504,7 +504,7 @@ impl Overlay {
     /// All that is kept free for the bar, in pixels: exactly as deep as `reserve` has it, or a line of the desktop would show.
     /// `over`: so much larger on all sides but the one towards the windows.
     fn band_place(&self, st: &State, over: f32) -> Rect {
-        let (all, deep) = (self.whole_screen(), (layout::strip(st) * self.scale).round());
+        let (all, deep) = (self.whole_screen(), (layout::strip(st, self.m.id) * self.scale).round());
         self.edge.place(all, Seat { at: -over, len: self.edge.turn(all).0 + 2.0 * over, off: -over, deep: deep + over })
     }
     /// Is this point, in units of the interface, on the bar while that is one piece? There may be no island there.
@@ -516,7 +516,7 @@ impl Overlay {
     fn feel(&self, st: &State) -> Result<()> {
         let live = matches!(self.style.backdrop, Backdrop::Live) && self.side == Side::Here;
         if live {
-            let (all, off) = (self.whole_screen(), (layout::strip(st) + REACH - 2.0) * self.scale);
+            let (all, off) = (self.whole_screen(), (layout::strip(st, self.m.id) + REACH - 2.0) * self.scale);
             let r = self.edge.place(all, Seat { at: self.edge.turn(all).0 / 2.0, off, ..Default::default() });
             self.feeler.SetOffset(Vector3 { X: r.x.round(), Y: r.y.round(), Z: 0.0 })?;
             if let (Err(_), Ok(b)) = (self.feeler.Brush(), self.gfx.compositor.CreateHostBackdropBrush()) {
@@ -619,7 +619,7 @@ impl Overlay {
                 p.1 = edge.slide(p.1, (at - len / 2.0).clamp(0.0, (all - len).max(0.0)));
             }
         }
-        self.depth = layout::strip(st);
+        self.depth = layout::strip(st, self.m.id);
         if self.whole(st) {
             let (x, y) = edge.inward(-layout::sink(st));
             for (_, r) in places.iter_mut().filter(|p| edge.upright() || p.1.h <= views::bar::PILL_H) {
@@ -1132,7 +1132,7 @@ impl Overlay {
         }
         let Some(tray) = self.surface(Slot::Bar(Island::Tray)).filter(|s| s.rect.inset(-14.0, -14.0).contains(x, y)) else { return TrayDrop::Keep };
         // The gap for the one on the pointer does not count.
-        let along = |p: (f32, f32)| self.edge.turn(p).0 * if layout::mirrored(st) { -1.0 } else { 1.0 };
+        let along = |p: (f32, f32)| self.edge.turn(p).0 * if layout::mirrored(st, self.m.id) { -1.0 } else { 1.0 };
         let centres = tray.page.out.spots.iter().filter_map(|p| Some((p.drag.as_ref()?, along(p.r.offset(tray.rect.x, tray.rect.y).center_point())))).filter(|p| p.0 != key);
         TrayDrop::Pin(centres.filter(|p| p.1 > along((x, y))).map(|p| p.0.clone()).next())
     }

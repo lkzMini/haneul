@@ -44,8 +44,9 @@ struct Flow<'u, 'a, 'p> {
 impl<'a, 'p> Flow<'_, 'a, 'p> {
     /// An island that runs down is as wide as others are high, so texts have a line each.
     fn new<'u>(ui: Option<&'u mut Ui<'a, 'p>>, sh: &'u Shared, st: &State, ctx: Ctx, i: Island) -> Flow<'u, 'a, 'p> {
-        let down = st.cfg.bar.edge.upright() && (i != Island::Pill || !st.pill_lies(ctx.monitor));
+        let down = st.edge(ctx.monitor).upright() && (i != Island::Pill || !st.pill_lies(ctx.monitor));
         let h = match i {
+            _ if i.card() && st.wide(ctx.monitor) => super::cards::PANEL_W,
             Island::Pill if down => PILL_H,
             Island::Pill => pill_height(st, ctx.monitor),
             _ => H,
@@ -132,7 +133,7 @@ pub fn pill_height(st: &State, monitor: isize) -> f32 {
 }
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx) = (ui.st, ui.ctx);
-    let (sh, upright) = (ui.p.shared(), st.cfg.bar.edge.upright());
+    let (sh, upright) = (ui.p.shared(), st.edge(ctx.monitor).upright());
     if let Some(whole) = whole(st, i, ctx.monitor) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, super::radius(st, &What::Island(i), (a.w, a.h)), whole.1);
@@ -169,7 +170,7 @@ pub fn meters(st: &State) -> [(u32, String); 5] {
 pub fn curves(st: &State) -> u32 {
     use super::topic::*;
     match st.cfg.bar.meters {
-        _ if st.cfg.bar.edge.upright() => 0,
+        _ if st.cfg.bar.edge.upright() && st.cfg.bar.screens.values().all(|s| s.edge.is_none_or(Edge::upright)) => 0,
         Meters::Full if gpu(st).1 == GpuShows::Load => CPU | GPU,
         Meters::Full => CPU,
         _ => 0,
@@ -236,7 +237,14 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
 /// Islands that are one big button: what they are called and what they open.
 fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
     let w = |s: &'static str| Some((tr(s).to_string(), Act::Toggle(What::Widget(i))));
+    // On a wide panel each thing on the card is clicked by itself.
+    if i.card() && st.wide(monitor) {
+        return None;
+    }
     match i {
+        Island::Todo => Some((tr("To do").into(), Act::Todos)),
+        Island::Timer => Some((tr("Timer").into(), Act::Toggle(What::Home))),
+        Island::Music => Some((tr("Music").into(), Act::Media(smooth_platform::media::Cmd::Toggle))),
         Island::Pill => Some(match st.pill(monitor) {
             Pill::Toast => super::note::whole(st.toast.as_ref()?),
             Pill::Agents => match st.busy_agents()[..] {
@@ -486,7 +494,7 @@ pub fn status(st: &State) -> Vec<String> {
 
 /// The pinned icons, and how many of them a screen has room for. Without the arrow one place is for the number of the others.
 fn pinned_tray(st: &State, ctx: Ctx) -> (Vec<usize>, usize) {
-    let (pins, slots) = (st.tray_pins(), ((st.cfg.bar.edge.turn((ctx.w, ctx.h)).0 * 0.18 / 32.0) as usize).max(2));
+    let (pins, slots) = (st.tray_pins(), ((st.edge(ctx.monitor).turn((ctx.w, ctx.h)).0 * 0.18 / 32.0) as usize).max(2));
     let visible = if pins.len() > slots && !st.cfg.bar.tray_arrow { slots - 1 } else { pins.len().min(slots) };
     (pins, visible)
 }
@@ -500,8 +508,8 @@ pub fn other_tray(st: &State, ctx: Ctx) -> Vec<usize> {
 
 /// The edge of the screen the bar is at, for what is painted: in a language that is read from right to left the painter turns
 /// both sides around, but an upright bar stays where it is.
-fn edge(st: &State) -> Edge {
-    match st.cfg.bar.edge {
+fn edge(st: &State, monitor: isize) -> Edge {
+    match st.edge(monitor) {
         Edge::Left if st.rtl => Edge::Right,
         Edge::Right if st.rtl => Edge::Left,
         e => e,
@@ -519,7 +527,7 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     if pins.is_empty() && !others {
         return;
     }
-    let edge = edge(st);
+    let edge = edge(st, ctx.monitor);
     f.gap(5.0);
     if others {
         f.add(28.0, |ui, r| {
@@ -678,10 +686,41 @@ fn busy(f: &mut Flow, form: Meters, glyph: char, load: Option<f32>, lately: &std
     f.add(52.0, |ui, r| curve(ui, rect(r.x, 11.0, r.w, r.h - 22.0), lately, 30, 1.6));
 }
 
+/// A sign, and what there is to say about it in few letters.
+fn sign_and_word(f: &mut Flow, glyph: char, word: &str) {
+    let c = f.c;
+    f.gap(10.0);
+    f.icon(glyph, 15.0, c.text);
+    if !word.is_empty() {
+        f.step(6.0);
+        f.text(word, 13.0, 600, c.text);
+    }
+    f.gap(10.0);
+}
+
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
+    if i.card() && st.wide(ctx.monitor) {
+        let h = super::cards::height(st, i);
+        if h > 0.0 {
+            f.add(h, |ui, r| super::cards::draw(ui, i, r));
+        }
+        return;
+    }
     match i {
+        Island::Todo => {
+            let n = st.todos.iter().filter(|t| !t.done).count().to_string();
+            return sign_and_word(f, g::TODO, &n);
+        }
+        Island::Timer => {
+            let time = st.timer.as_ref().map(|t| t.shown().0).unwrap_or_default();
+            return sign_and_word(f, g::TIMER, &time);
+        }
+        Island::Music => {
+            let glyph = if st.track.as_ref().is_some_and(|t| t.playing) { g::PAUSE } else { g::PLAY };
+            return sign_and_word(f, glyph, "");
+        }
         Island::Pill if f.down => return brief(f, st, st.pill(ctx.monitor)),
         Island::Pill => return pill(f, st, ctx),
         Island::Apps => return apps(f, st, ctx),
@@ -1067,7 +1106,7 @@ pub fn button(st: &State, t: &smooth_core::tasks::Task) -> AppButton {
 /// How wide the title next to an icon is, and all of them together. They share what the icons leave of a good part of the
 /// screen, and go when that is too little to read.
 pub fn titles(st: &State, ctx: Ctx) -> (f32, f32) {
-    if !st.cfg.bar.titles || st.cfg.bar.several != Several::Apart || st.cfg.bar.edge.upright() {
+    if !st.cfg.bar.titles || st.cfg.bar.several != Several::Apart || st.edge(ctx.monitor).upright() {
         return (0.0, 0.0);
     }
     let all = st.tasks_on(ctx.monitor);
@@ -1081,7 +1120,7 @@ pub fn titles(st: &State, ctx: Ctx) -> (f32, f32) {
 }
 
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
-    let (c, edge) = (f.c, edge(st));
+    let (c, edge) = (f.c, edge(st, ctx.monitor));
     let icon = st.cfg.bar.icon_size;
     let title = titles(st, ctx).0;
     f.gap(5.0);

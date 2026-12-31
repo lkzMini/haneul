@@ -4,7 +4,9 @@ use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::calendars::{self, Day};
 use smooth_core::color::{Color, Contrast, Palette};
-use smooth_core::config::{Agents, Animations, AppsOn, AtRest, Border, Calendar, Config, Corner, DateShows, Hide, Island, Previews, Profile, Saving, Several, Tool, TrayDrop};
+use smooth_core::config::{
+    Agents, Animations, AppsOn, AtRest, Bar, Border, Calendar, Config, Corner, DateShows, Edge, Hide, Island, OnScreen, Place, Previews, Profile, Saving, Several, Tool, TrayDrop, Zone,
+};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -340,6 +342,8 @@ pub enum Act {
     /// Draw on a picture.
     Edit(String),
     TodoDone(usize),
+    /// The tasks in the home panel.
+    Todos,
     TodoDelete(usize),
     NoteOpen(u32),
     /// Show a thread of T3 Code.
@@ -798,6 +802,8 @@ pub struct Display {
     /// Stays the same when the computer or the screen starts again.
     pub key: String,
     pub name: String,
+    /// Where it is, as seen from the main one.
+    pub place: Place,
 }
 impl Display {
     /// Two of the same make get a number, from left to right.
@@ -807,6 +813,13 @@ impl Display {
             _ => tr("Screen {}").replace("{}", m.name.trim_start_matches(|c: char| !c.is_ascii_digit())),
         };
         let path = |m: &os::util::Monitor| names.get(&m.name).map(|n| &n.path);
+        let main = all.iter().find(|m| m.primary);
+        let place = |m: &os::util::Monitor| match main {
+            _ if m.primary => Place::Main,
+            Some(p) if m.x + m.w / 2 < p.x => Place::Left,
+            Some(p) if m.x + m.w / 2 >= p.x + p.w => Place::Right,
+            _ => Place::Other,
+        };
         let display = |m: &os::util::Monitor| {
             let label = name(m);
             let same = || all.iter().filter(|o| name(o) == label);
@@ -816,6 +829,7 @@ impl Display {
                 // Some virtual screens share one path. Their names in Windows are different.
                 key: path(m).filter(|p| all.iter().filter(|o| path(o) == Some(*p)).count() == 1).unwrap_or(&m.name).clone(),
                 name: if same().count() > 1 { format!("{label} ({})", before + 1) } else { label },
+                place: place(m),
             }
         };
         all.iter().map(display).collect()
@@ -1197,7 +1211,8 @@ impl State {
     }
     /// Whether a window counts as being on a screen. Those on a screen without a bar are with the main one, or no bar had them.
     fn belongs(&self, w: &os::wins::Win, monitor: isize) -> bool {
-        w.monitor == monitor || monitor == self.main && !self.bars.contains(&w.monitor)
+        let has_apps = |m: isize| self.bars.contains(&m) && self.islands_on(m).any(|i| i == Island::Apps);
+        w.monitor == monitor || monitor == self.main && !has_apps(w.monitor)
     }
     /// The screens that can differ from each other. One alone follows the settings for all of them.
     pub fn choice(&self) -> &[Display] {
@@ -1217,10 +1232,66 @@ impl State {
     pub fn hide_on(&self, monitor: isize) -> Hide {
         self.cfg.bar.hide_on(self.key(monitor))
     }
-    /// The islands of a screen, from left to right.
+    /// What a screen has of its own, in the settings of `bar`. Nothing for the main one if with that no screen would have
+    /// the apps, as after the one with them was unplugged: then it is like the others.
+    fn own_in<'a>(&self, bar: &'a Bar, monitor: isize) -> Option<&'a OnScreen> {
+        let own = bar.screens.get(self.key(monitor))?;
+        let apps = |s: &OnScreen| match &s.rows {
+            Some(r) => [&r.left, &r.middle, &r.right].iter().any(|r| r.contains(&Island::Apps)),
+            None => !s.without.contains(&Island::Apps),
+        };
+        let elsewhere = || self.choice().iter().any(|d| d.monitor != monitor && self.bars.contains(&d.monitor) && bar.screens.get(&d.key).is_none_or(apps));
+        (monitor != self.main || own.rows.is_none() || apps(own) || elsewhere()).then_some(own)
+    }
+    /// The key under which the settings have the rows of a screen that has its own.
+    pub fn own_rows(&self, monitor: isize) -> Option<&str> {
+        self.own_in(&self.cfg.bar, monitor).and_then(|s| s.rows.as_ref()).map(|_| self.key(monitor))
+    }
+    /// The edge of a screen, and whether its bar is a wide panel there.
+    pub fn shape_in(&self, bar: &Bar, monitor: isize) -> (Edge, bool) {
+        let own = self.own_in(bar, monitor);
+        let edge = own.and_then(|s| s.edge).unwrap_or(bar.edge);
+        (edge, edge.upright() && own.is_some_and(|s| s.panel))
+    }
+    pub fn edge(&self, monitor: isize) -> Edge {
+        self.shape_in(&self.cfg.bar, monitor).0
+    }
+    pub fn wide(&self, monitor: isize) -> bool {
+        self.shape_in(&self.cfg.bar, monitor).1
+    }
+    /// How thick the bar of a screen is.
+    pub fn thick(&self, monitor: isize) -> f32 {
+        if self.wide(monitor) {
+            crate::views::cards::PANEL_W
+        } else {
+            crate::views::bar::PILL_H
+        }
+    }
+    /// The row an island is in on a screen.
+    pub fn zone_on(&self, monitor: isize, i: Island) -> Option<Zone> {
+        match self.own_rows(monitor).and_then(|k| self.cfg.bar.screens.get(k)?.rows.as_ref()) {
+            Some(r) => {
+                let found = Bar::ZONES.into_iter().zip([&r.left, &r.middle, &r.right]).find(|x| x.1.contains(&i)).map(|x| x.0);
+                found.or((i == Island::Pill).then_some(Zone::Middle))
+            }
+            None => self.cfg.bar.zone(i),
+        }
+    }
+    /// The islands of a screen, from left to right. The pill is always among them, as it has things to tell.
     pub fn islands_on(&self, monitor: isize) -> impl Iterator<Item = Island> + '_ {
         let key = self.key(monitor);
-        self.cfg.bar.islands().filter(move |i| self.cfg.bar.is_on(*i, key))
+        let all: Vec<Island> = match self.own_rows(monitor).and_then(|k| self.cfg.bar.screens.get(k)?.rows.as_ref()) {
+            Some(r) => {
+                let pill = (![&r.left, &r.middle, &r.right].iter().any(|r| r.contains(&Island::Pill))).then_some(Island::Pill);
+                r.left.iter().chain(&r.middle).copied().chain(pill).chain(r.right.iter().copied()).collect()
+            }
+            None => self.cfg.bar.islands().filter(|i| self.cfg.bar.is_on(*i, key)).collect(),
+        };
+        all.into_iter()
+    }
+    /// Whether the pill has a place on this screen also while it has nothing to tell.
+    fn has_pill(&self, monitor: isize) -> bool {
+        self.own_rows(monitor).and_then(|k| self.cfg.bar.screens.get(k)?.rows.as_ref()).is_none_or(|r| [&r.left, &r.middle, &r.right].iter().any(|r| r.contains(&Island::Pill)))
     }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {
@@ -1408,11 +1479,12 @@ impl State {
         let (what, now) = (self.pill(monitor), Instant::now());
         let news = [self.told_until, self.song_until.filter(|_| what == Pill::Media)].into_iter().flatten().any(|t| t > now);
         let more = what != self.pill_rest() || news || self.keys.is_some_and(|k| k.monitor == monitor);
-        self.cfg.bar.edge.upright() && what != Pill::Idle && more && self.no_place.get() != Some(monitor)
+        self.edge(monitor).upright() && what != Pill::Idle && more && self.no_place.get() != Some(monitor)
     }
     /// Whether the pill stays off the bar, as it has nothing to say.
     pub fn pill_away(&self, monitor: isize) -> bool {
-        self.cfg.pill.at_rest == AtRest::Nothing && self.pill(monitor) == Pill::Idle
+        let what = self.pill(monitor);
+        self.cfg.pill.at_rest == AtRest::Nothing && what == Pill::Idle || !self.has_pill(monitor) && what == self.pill_rest()
     }
     /// T3 Code, if it is installed.
     pub fn t3(&self) -> Option<&os::apps::App> {
@@ -1641,7 +1713,7 @@ pub mod tests {
     #[test]
     fn what_is_said_of_one_screen_counts_beside_others() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
-        let display = |monitor, key: &str| Display { monitor, key: key.into(), name: key.into() };
+        let display = |monitor, key: &str| Display { monitor, key: key.into(), name: key.into(), place: Place::Other };
         st.displays = vec![display(1, "desk"), display(2, "tv")];
         st.cfg.bar.on_screen("tv", |s| (s.hide, s.without) = (Some(Hide::Always), vec![Island::Status]));
         st.only = Some("tv".into());
@@ -1650,6 +1722,42 @@ pub mod tests {
         // Alone, a screen without a clock would be the only one there is.
         st.displays.remove(0);
         assert_eq!((st.hide_on(2), st.islands_on(2).count(), st.only()), (Hide::Never, 7, None));
+    }
+    #[test]
+    fn unplugging_and_reordering_screens_breaks_nothing() {
+        use Island::*;
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let display = |monitor, key: &str, place| Display { monitor, key: key.into(), name: key.into(), place };
+        let all = [(1, "mid", Place::Main), (2, "l", Place::Left), (3, "r", Place::Right)];
+        st.displays = all.map(|(m, k, p)| display(m, k, p)).to_vec();
+        (st.main, st.bars) = (1, vec![1, 2, 3]);
+        st.cfg.suggest(&st.displays.clone().iter().map(|d| (d.key.as_str(), d.place)).collect::<Vec<_>>());
+        let on = |st: &State, m| st.islands_on(m).collect::<Vec<_>>();
+        assert_eq!((st.edge(1), st.edge(2), st.edge(3), st.wide(2), st.wide(3)), (Edge::Bottom, Edge::Left, Edge::Top, true, false));
+        assert_eq!(on(&st, 2), [Clocks, Todo, Timer, Music, Pill]);
+        assert_eq!(on(&st, 3), [Cpu, Memory, Gpu, Disk, Network, Pill]);
+        // The pill that nobody put there is not seen until it has something to tell.
+        assert!(st.pill_away(2) && st.pill_away(3) && !st.pill_away(1));
+        st.code = Some(Code { digits: "1".into(), from: "x".into(), copied: false, until: Instant::now() + Duration::from_secs(60) });
+        assert!(!st.pill_away(2));
+        st.code = None;
+        // Windows gives other numbers after a change; what was set up follows the screen, not the number.
+        st.displays = [(7, "r", Place::Left), (8, "mid", Place::Main)].map(|(m, k, p)| display(m, k, p)).to_vec();
+        (st.main, st.bars) = (8, vec![8, 7]);
+        assert_eq!((st.edge(7), st.edge(8), on(&st, 7)[0]), (Edge::Top, Edge::Bottom, Cpu));
+        // The panel's screen alone, as the main one: it must still have the apps.
+        st.displays = vec![display(2, "l", Place::Main)];
+        (st.main, st.bars) = (2, vec![2]);
+        assert_eq!((st.edge(2), st.wide(2)), (Edge::Bottom, false));
+        assert!(on(&st, 2).contains(&Apps));
+        // Made the main one while the others are still there, the panel stays: the apps are on another screen.
+        st.displays = all.map(|(m, k, p)| display(m, k, p)).to_vec();
+        (st.main, st.bars) = (2, vec![2, 1, 3]);
+        assert_eq!((st.edge(2), on(&st, 2)[0]), (Edge::Left, Clocks));
+        // But not once that one is gone.
+        st.displays.remove(0);
+        st.bars = vec![2, 3];
+        assert!(on(&st, 2).contains(&Apps));
     }
     #[test]
     fn the_calendar_turns_by_what_it_shows() {

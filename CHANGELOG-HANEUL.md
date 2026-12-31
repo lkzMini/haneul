@@ -21,6 +21,15 @@ Changes from 29 to 31 December 2026.
   stays hidden. The pill still comes out for what it has to say, as with *Hide by itself: Always*, and what is opened by
   keyboard stands without the bar. The state is remembered. *Settings → Shortcuts* changes or removes the shortcut, and
   *Settings → Bar* has the same switch. AltGr does not count as Ctrl+Alt, and in games the shortcut is left to the game.
+- A bar of its own for each screen: its edge, its islands and their places. *Settings → Bar* and *Settings → Islands*, after
+  choosing a screen at *Settings for*. Settings belong to the screen, not to its number, so they stay through unplugging and
+  reordering; a main screen that would be left without the apps anywhere falls back to the shared layout. Ctrl+Alt+B hides and
+  shows all of them.
+- Three islands: tasks, timer and music. On an upright bar set to *Wide panel* they, and the clocks, show all they have.
+- A suggested layout, put there once when there are screens beside the main one and none has been set up, and again with
+  *Settings → Bar → Suggested layout*: apps, clock and controls on the main screen; processor, memory, graphics card, disks and
+  network along the top of the one to the right; a panel with the time of Korea, tasks, timer and music on the one to the left.
+  It switches the bar on for every screen.
 
 ### Changed
 

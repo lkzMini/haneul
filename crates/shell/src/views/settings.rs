@@ -341,6 +341,9 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
         Island::Clocks => tr("World clocks"),
+        Island::Todo => tr("To do"),
+        Island::Timer => tr("Timer"),
+        Island::Music => tr("Music"),
     }
 }
 
@@ -678,6 +681,27 @@ fn hiding_note(l: &mut List, now: Hide) {
     }
 }
 
+/// Where the bar of one screen stands, and whether it has islands of its own.
+fn shape(l: &mut List, key: &str) {
+    let st = l.ui.st;
+    let bar = &st.cfg.bar;
+    let own = bar.screens.get(key).cloned().unwrap_or_default();
+    l.section(tr("Layout"));
+    let edges = [(tr("As on the others"), None), (tr("Bottom"), Some(Edge::Bottom)), (tr("Top"), Some(Edge::Top)), (tr("Left"), Some(Edge::Left)), (tr("Right"), Some(Edge::Right))];
+    let places = edges.map(|(name, e)| {
+        let key = key.to_owned();
+        (name, own.edge == e, Rc::new(move |c: &mut Config| c.bar.on_screen(&key, |s| s.edge = e)) as Change)
+    });
+    l.pick(tr("Place on the screen"), "", &places);
+    if bar.edge_on(key).upright() {
+        let (on, key) = (own.panel, key.to_owned());
+        let act = Act::Set(Rc::new(move |c: &mut Config| c.bar.on_screen(&key, |s| s.panel = !on)));
+        l.switch(tr("Wide panel"), tr("Clocks, tasks, timer and music show all they have"), on, act);
+    }
+    let (on, key) = (own.rows.is_some(), key.to_owned());
+    l.switch(tr("Islands of its own"), tr("Choose and arrange them on the Islands page"), on, Act::Set(Rc::new(move |c| c.bar.own_rows(&key, !on))));
+}
+
 fn bar(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
@@ -690,6 +714,7 @@ fn bar(l: &mut List) {
                 Rc::new(move |c: &mut Config| c.bar.on_screen(&key, |s| s.hide = (h != all).then_some(h)))
             });
             hiding_note(l, now);
+            shape(l, &key);
         }
         return;
     }
@@ -697,6 +722,11 @@ fn bar(l: &mut List) {
     l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top, tr("Left") => Edge::Left, tr("Right") => Edge::Right));
     l.amount(tr("Distance from the edge"), &format!("{} px", cfg.bar.distance as u32), cfg.bar.distance / Bar::DISTANCE_MAX, Slide::Distance);
     l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
+    if st.displays.len() > 1 {
+        let screens: Vec<(String, Place)> = st.displays.iter().map(|d| (d.key.clone(), d.place)).collect();
+        let act = Act::Set(Rc::new(move |c: &mut Config| c.suggest(&screens.iter().map(|s| (s.0.as_str(), s.1)).collect::<Vec<_>>())));
+        l.button(tr("Suggested layout"), tr("Apps and clock on the main screen, the computer on top of the right one, a panel on the left one"), tr("Use"), act);
+    }
     if cfg.bar.all_screens {
         l.pick(
             tr("Open apps"),
@@ -733,6 +763,16 @@ fn bar(l: &mut List) {
     l.pick(tr("Mouse wheel over the bar"), "", picks!(cfg.bar.scrolling, bar.scrolling; tr("Volume") => Scrolling::Volume, tr("Switch desktops") => Scrolling::Desktops));
 }
 
+/// What the two ends of a bar at that edge are called.
+fn ends(st: &State, edge: Edge) -> [&'static str; 2] {
+    match edge.upright() {
+        true => [tr("Top"), tr("Bottom")],
+        // Where one reads from right to left, the first group is on the right.
+        false if st.rtl => [tr("Right"), tr("Left")],
+        false => [tr("Left"), tr("Right")],
+    }
+}
+
 fn islands(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
@@ -741,6 +781,19 @@ fn islands(l: &mut List) {
             return;
         }
         l.section(tr("On the bar of this screen"));
+        if let Some(rows) = cfg.bar.screens.get(&key).and_then(|s| s.rows.as_ref()) {
+            let ends = ends(st, cfg.bar.edge_on(&key));
+            for i in Island::ALL.iter().copied().filter(|i| (*i != Island::Tray || cfg.bar.has_tray()) && (*i != Island::Clocks || !cfg.clocks.list.is_empty())) {
+                let rows = [&rows.left, &rows.middle, &rows.right];
+                let now = Bar::ZONES.into_iter().zip(rows).find(|r| r.1.contains(&i)).map(|r| r.0);
+                let places = [(tr("Off"), None), (ends[0], Some(Zone::Left)), (tr("Middle"), Some(Zone::Middle)), (ends[1], Some(Zone::Right))].map(|(name, z)| {
+                    let key = key.clone();
+                    (name, now == z, Rc::new(move |c: &mut Config| c.bar.put_on(&key, i, z)) as Change)
+                });
+                l.pick(island_name(i), "", &places);
+            }
+            return;
+        }
         for i in cfg.bar.islands().filter(|i| *i != Island::Pill && (*i != Island::Tray || cfg.bar.has_tray()) && (*i != Island::Clocks || !cfg.clocks.list.is_empty())) {
             let (on, key) = (cfg.bar.is_on(i, &key), key.clone());
             let act = Act::Set(Rc::new(move |c: &mut Config| {
@@ -759,12 +812,7 @@ fn islands(l: &mut List) {
     if !cfg.bar.locked {
         l.note(tr("Drag islands along the bar to arrange them."));
     }
-    let ends = match cfg.bar.edge.upright() {
-        true => [tr("Top"), tr("Bottom")],
-        // Where one reads from right to left, the first group is on the right.
-        false if st.rtl => [tr("Right"), tr("Left")],
-        false => [tr("Left"), tr("Right")],
-    };
+    let ends = ends(st, cfg.bar.edge);
     for i in Island::ALL.iter().copied() {
         let now = cfg.bar.zone(i);
         let places = [(tr("Off"), None), (ends[0], Some(Zone::Left)), (tr("Middle"), Some(Zone::Middle)), (ends[1], Some(Zone::Right))];
@@ -1530,6 +1578,7 @@ mod tests {
             "bar.tray_order",
             "bar.by_tray",
             "bar.tray_hidden",
+            "bar.suggested",
             "pill.words",
             "pill.quiet",
             "search.own",

@@ -234,6 +234,11 @@ pub enum Island {
     ShowDesktop,
     /// Other time zones.
     Clocks,
+    /// What is still to be done.
+    Todo,
+    Timer,
+    /// What plays, with the keys for it.
+    Music,
 }
 
 impl Island {
@@ -254,10 +259,17 @@ impl Island {
         Island::Desktops,
         Island::ShowDesktop,
         Island::Clocks,
+        Island::Todo,
+        Island::Timer,
+        Island::Music,
     ];
     /// Those that measure the computer.
     pub fn meter(self) -> bool {
         matches!(self, Island::Memory | Island::Cpu | Island::Gpu | Island::Disk | Island::Network)
+    }
+    /// Those that show all they have on a wide panel.
+    pub fn card(self) -> bool {
+        matches!(self, Island::Clocks | Island::Todo | Island::Timer | Island::Music)
     }
     /// The pill, the apps and the clock are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
@@ -501,6 +513,8 @@ pub struct Bar {
     pub all_screens: bool,
     /// What is different on single screens, by a name that stays the same when the computer starts again.
     pub screens: BTreeMap<String, OnScreen>,
+    /// The layout for several screens has been put there once. From then on it is left to the user.
+    pub suggested: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
     /// Open panels beside the bar without moving its islands.
@@ -593,6 +607,62 @@ pub struct OnScreen {
     pub hide: Option<Hide>,
     /// Islands that are left out there.
     pub without: Vec<Island>,
+    /// Another edge than that of the others.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edge: Option<Edge>,
+    /// On a side of the screen the bar is a wide panel, on which clocks, tasks, timer and music show all they have.
+    pub panel: bool,
+    /// Islands of its own, in their places, instead of those of the others.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rows: Option<Rows>,
+}
+
+/// The islands of one screen, by the row they are in.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Rows {
+    #[serde(deserialize_with = "known")]
+    pub left: Vec<Island>,
+    #[serde(deserialize_with = "known")]
+    pub middle: Vec<Island>,
+    #[serde(deserialize_with = "known")]
+    pub right: Vec<Island>,
+}
+impl Rows {
+    fn all(&mut self) -> [&mut Vec<Island>; 3] {
+        [&mut self.left, &mut self.middle, &mut self.right]
+    }
+}
+
+/// Where a screen is as seen from the main one.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Place {
+    Main,
+    Left,
+    Right,
+    #[default]
+    Other,
+}
+
+/// The place of a row among the three, as they are in `Bar::ZONES`.
+fn at_of(z: Zone) -> usize {
+    Bar::ZONES.iter().position(|x| *x == z).unwrap_or_default()
+}
+fn put_in(mut rows: [&mut Vec<Island>; 3], i: Island, to: Option<Zone>) {
+    let now = Bar::ZONES.into_iter().zip(&rows).find(|r| r.1.contains(&i)).map(|r| r.0);
+    if now == to {
+        return;
+    }
+    rows.iter_mut().for_each(|r| r.retain(|x| *x != i));
+    let Some(z) = to else { return };
+    let row = &mut rows[at_of(z)];
+    row.insert(if z == Zone::Right && i != Island::ShowDesktop { 0 } else { row.len() }, i);
+}
+fn move_in(mut rows: [&mut Vec<Island>; 3], i: Island, to: Zone, after: Option<Island>) {
+    rows.iter_mut().for_each(|r| r.retain(|x| *x != i));
+    let row = &mut rows[at_of(to)];
+    let at = after.and_then(|a| row.iter().position(|x| *x == a)).map_or(0, |n| n + 1);
+    row.insert(at, i);
 }
 
 impl Bar {
@@ -669,24 +739,56 @@ impl Bar {
     /// Show an island in that row, or take it off the bar. A new one joins on the side of the middle, so that
     /// whatever is in the corner stays there. Only the button for the desktop belongs into the corner itself.
     pub fn put(&mut self, i: Island, to: Option<Zone>) {
-        if self.zone(i) == to {
-            return;
-        }
-        for z in Self::ZONES {
-            self.row_mut(z).retain(|x| *x != i);
-        }
-        let Some(z) = to else { return };
-        let row = self.row_mut(z);
-        row.insert(if z == Zone::Right && i != Island::ShowDesktop { 0 } else { row.len() }, i);
+        put_in([&mut self.left, &mut self.order, &mut self.right], i, to);
     }
     /// Move an island into a row, behind another one there, or to its beginning.
     pub fn move_to(&mut self, i: Island, to: Zone, after: Option<Island>) {
-        for z in Self::ZONES {
-            self.row_mut(z).retain(|x| *x != i);
+        move_in([&mut self.left, &mut self.order, &mut self.right], i, to, after);
+    }
+    /// The same on a screen: in its own rows if it has any.
+    pub fn move_on(&mut self, screen: &str, i: Island, to: Zone, after: Option<Island>) {
+        match self.screens.get_mut(screen).and_then(|s| s.rows.as_mut()) {
+            Some(r) => move_in(r.all(), i, to, after),
+            None => self.move_to(i, to, after),
         }
-        let row = self.row_mut(to);
-        let at = after.and_then(|a| row.iter().position(|x| *x == a)).map_or(0, |n| n + 1);
-        row.insert(at, i);
+    }
+    /// Show an island in that row of a screen that has rows of its own, or take it off there.
+    pub fn put_on(&mut self, screen: &str, i: Island, to: Option<Zone>) {
+        if let Some(r) = self.screens.get_mut(screen).and_then(|s| s.rows.as_mut()) {
+            put_in(r.all(), i, to);
+        }
+    }
+    /// Give a screen rows of its own, as they are on the others to begin with, or take them away.
+    pub fn own_rows(&mut self, screen: &str, own: bool) {
+        let shared = |z| self.row(z).iter().copied().filter(|i| self.is_on(*i, screen)).collect();
+        let rows = own.then(|| Rows { left: shared(Zone::Left), middle: shared(Zone::Middle), right: shared(Zone::Right) });
+        self.on_screen(screen, |s| s.rows = rows);
+    }
+    pub fn edge_on(&self, screen: &str) -> Edge {
+        self.screens.get(screen).and_then(|s| s.edge).unwrap_or(self.edge)
+    }
+    /// Is the island on any screen?
+    pub fn anywhere(&self, i: Island) -> bool {
+        self.zone(i).is_some() || self.screens.values().any(|s| s.rows.as_ref().is_some_and(|r| [&r.left, &r.middle, &r.right].iter().any(|r| r.contains(&i))))
+    }
+    /// A layout to start from where there are several screens: the apps, the clock and the controls on the main one, what
+    /// the computer is doing along the top of the one to the right, and a panel with Korea's time, the tasks, the timer
+    /// and the music on the one to the left. `screens`: what they are called, and where they are.
+    pub fn suggest(&mut self, screens: &[(&str, Place)]) {
+        use Island::*;
+        self.all_screens = true;
+        for (key, place) in screens {
+            let (edge, panel, rows) = match place {
+                Place::Main => {
+                    let middle = [Some(Pill), Some(Apps), self.has_tray().then_some(Tray), Some(Status)];
+                    (Edge::Bottom, false, Rows { middle: middle.into_iter().flatten().collect(), ..Default::default() })
+                }
+                Place::Right => (Edge::Top, false, Rows { middle: vec![Cpu, Memory, Gpu, Disk, Network], ..Default::default() }),
+                Place::Left => (Edge::Left, true, Rows { left: vec![Clocks, Todo, Timer, Music], ..Default::default() }),
+                Place::Other => continue,
+            };
+            self.on_screen(key, |s| *s = OnScreen { edge: Some(edge), panel, rows: Some(rows), ..Default::default() });
+        }
     }
     /// Which of the ready-made layouts this is, in whatever order the islands are.
     pub fn layout(&self) -> Option<Layout> {
@@ -787,6 +889,10 @@ impl Bar {
             }
         }
         for s in self.screens.values_mut() {
+            if let Some(r) = &mut s.rows {
+                let mut seen = std::collections::HashSet::new();
+                r.all().into_iter().for_each(|r| r.retain(|i| seen.insert(*i)));
+            }
             // The pill is what comes out when the rest of the bar is hidden.
             s.without.retain(|i| *i != Island::Pill);
         }
@@ -1173,6 +1279,7 @@ impl Default for Bar {
             locked: false,
             all_screens: true,
             screens: BTreeMap::new(),
+            suggested: false,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
             hide: Hide::Never,
@@ -1375,6 +1482,15 @@ impl Ai {
     }
 }
 impl Config {
+    /// Put the layout for several screens there, and the time of Korea on a clock for it.
+    pub fn suggest(&mut self, screens: &[(&str, Place)]) {
+        self.bar.suggest(screens);
+        self.bar.suggested = true;
+        const KOREA: &str = "Korea Standard Time";
+        if screens.iter().any(|s| s.1 == Place::Left) && !self.clocks.list.iter().any(|c| c.zone == KOREA) {
+            self.clocks.list.insert(0, ClockEntry { label: crate::i18n::tr("Seoul").into(), zone: KOREA.into() });
+        }
+    }
     /// One bad value must not throw away the whole file, so each section is read on its own.
     pub fn parse(text: &str) -> Config {
         let Ok(t) = text.parse::<toml::Table>() else { return Config::default() };
@@ -1537,6 +1653,40 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_suggested_layout_brings_the_time_of_korea_once() {
+        let mut c = Config::default();
+        c.suggest(&[("mid", Place::Main), ("l", Place::Left)]);
+        c.suggest(&[("mid", Place::Main), ("l", Place::Left)]);
+        assert_eq!(c.clocks.list.len(), 1);
+        assert_eq!(c.clocks.list[0].zone, "Korea Standard Time");
+        assert!(c.bar.suggested);
+    }
+    #[test]
+    fn screens_of_their_own() {
+        use Island::*;
+        let mut c = Config::default();
+        c.bar.suggest(&[("mid", Place::Main), ("l", Place::Left), ("r", Place::Right), ("up", Place::Other)]);
+        assert!(c.bar.all_screens);
+        assert_eq!((c.bar.edge_on("mid"), c.bar.edge_on("l"), c.bar.edge_on("r"), c.bar.edge_on("up")), (Edge::Bottom, Edge::Left, Edge::Top, c.bar.edge));
+        assert_eq!(c.bar.screens["r"].rows.as_ref().unwrap().middle, [Cpu, Memory, Gpu, Disk, Network]);
+        assert!(c.bar.screens["l"].panel && !c.bar.screens.contains_key("up"));
+        assert!(c.bar.anywhere(Music) && c.bar.zone(Music).is_none());
+        // It survives the file, and names of islands that nobody knows do not lose the rest.
+        assert_eq!(Config::parse(&c.text().unwrap()), c);
+        let odd = Config::parse("[bar.screens.x.rows]\nmiddle = [\"cpu\", \"teapot\", \"cpu\", \"disk\"]");
+        assert_eq!(odd.bar.screens["x"].rows.as_ref().unwrap().middle, [Cpu, Disk]);
+        // What is changed on one screen stays there.
+        c.bar.put_on("r", Gpu, None);
+        c.bar.move_on("r", Network, Zone::Left, None);
+        let r = c.bar.screens["r"].rows.clone().unwrap();
+        assert_eq!((r.left, r.middle), (vec![Network], vec![Cpu, Memory, Disk]));
+        assert_eq!(c.bar.order, Bar::default().order);
+        c.bar.own_rows("r", false);
+        c.bar.own_rows("up", true);
+        assert!(c.bar.screens["r"].rows.is_none());
+        assert_eq!(c.bar.screens["up"].rows.as_ref().unwrap().middle, c.bar.order);
+    }
     #[test]
     fn the_hidden_bar_and_its_shortcut_are_remembered() {
         let mut c = Config::default();

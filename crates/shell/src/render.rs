@@ -54,6 +54,13 @@ pub fn run(args: &[String]) -> Result<()> {
         if has("many") {
             many(&mut st);
         }
+        // `monitor=2`: the suggested layout for several screens, seen on one of the three: main, left and right.
+        if let Some(n) = val("monitor").and_then(|n| n.parse().ok()).filter(|n| (1..=3).contains(n)) {
+            let screens: Vec<_> = st.displays.iter().map(|d| (d.key.as_str(), d.place)).collect();
+            st.cfg.suggest(&screens);
+            (st.monitor, st.main, st.bars) = (n, 1, vec![1, 2, 3]);
+            st.clocks = vec![WorldClock { name: "Seoul".into(), offset: Some(540) }];
+        }
         for change in args.iter().filter_map(|a| a.strip_prefix("set=")) {
             match st.cfg.with(change) {
                 Some(c) => st.cfg = c,
@@ -883,15 +890,15 @@ fn source(st: &State, sh: &Shared, mut ctx: Ctx, w: &What) -> Rect {
     if owner != Island::Apps {
         return r;
     }
-    let (edge, screen) = (st.cfg.bar.edge, (ctx.w, ctx.h));
+    let (edge, screen) = (st.edge(ctx.monitor), (ctx.w, ctx.h));
     let s = edge.seat(screen, r);
     let n = if *w == What::Start { 0.0 } else { 2.0 };
     edge.place(screen, Seat { at: s.at + 5.0 + n * views::bar::SLOT, len: views::bar::SLOT, ..s })
 }
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], open: Option<&What>, screen: (f32, f32), scale: f32, scroll: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx { apps: 10, fewer: 0, monitor: 1, w: screen.0, h: screen.1 };
-    let edge = st.cfg.bar.edge;
+    let mut ctx = Ctx { apps: 10, fewer: 0, monitor: st.monitor.max(1), w: screen.0, h: screen.1 };
+    let edge = st.edge(ctx.monitor);
     let (mut all, mut beside) = (vec![], None);
     let (w, h) = match list.first() {
         None => {
@@ -916,7 +923,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], open: Option<&What>, screen: 
             None => {
                 let whole = st.cfg.bar.backing == Backing::Always;
                 if whole {
-                    let r = edge.place((w, h), Seat { at: -4.0, len: edge.turn((w, h)).0 + 8.0, off: -4.0, deep: layout::strip(st) + 4.0 });
+                    let r = edge.place((w, h), Seat { at: -4.0, len: edge.turn((w, h)).0 + 8.0, off: -4.0, deep: layout::strip(st, ctx.monitor) + 4.0 });
                     p.fill_gradient(r, 0.0, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false);
                     p.stroke(r, 0.0, 1.0, st.pal.rim.0);
                 }
@@ -1117,7 +1124,14 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.battery = Some(os::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: Some(312) });
     st.screens = vec![os::power::Screen { monitor: 1, level: 0.7 }];
     st.sizes = vec![(1, 1920.0, 1080.0)];
-    st.displays = [(1, "DELL U2723QE"), (2, "LG ULTRAGEAR (1)"), (3, "LG ULTRAGEAR (2)")].map(|(monitor, name)| Display { monitor, key: name.into(), name: name.into() }).to_vec();
+    st.displays = [(1, "DELL U2723QE"), (2, "LG ULTRAGEAR (1)"), (3, "LG ULTRAGEAR (2)")]
+        .map(|(monitor, name)| Display {
+            monitor,
+            key: name.into(),
+            name: name.into(),
+            place: [smooth_core::config::Place::Main, smooth_core::config::Place::Left, smooth_core::config::Place::Right][monitor as usize - 1],
+        })
+        .to_vec();
     st.bars = vec![1, 2, 3];
     st.mode = Some(os::power::Mode::Balanced);
     st.can_hibernate = true;

@@ -35,6 +35,15 @@ pub const OWN_TEXTS: &[&str] = &[
     "Show or hide the bar",
     "Such as Ctrl+Alt+B. Empty for none",
     "Use Ctrl or Alt with a letter, a digit or F1–F12",
+    "Seoul",
+    "As on the others",
+    "Wide panel",
+    "Clocks, tasks, timer and music show all they have",
+    "Islands of its own",
+    "Choose and arrange them on the Islands page",
+    "Suggested layout",
+    "Apps and clock on the main screen, the computer on top of the right one, a panel on the left one",
+    "Use",
 ];
 
 /// The translations are those of Smooth and stay as they are in the files. Korean words change with the sound a name ends in.
