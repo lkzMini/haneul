@@ -359,7 +359,7 @@ impl Overlay {
             shot_flight: None,
             held: None,
             region: vec![],
-            side: if covered { Side::Gone } else { Side::Here },
+            side: if covered || st.cfg.bar.hidden { Side::Gone } else { Side::Here },
             alone: false,
             unseen: false,
             kept_off: covered,
@@ -370,7 +370,7 @@ impl Overlay {
             out: false,
             framed: false,
         };
-        if !covered {
+        if !covered && !st.cfg.bar.hidden {
             win::visible(show, true);
         }
         if !game {
@@ -557,7 +557,7 @@ impl Overlay {
 
     /// Leave a thin line where the bar went, or take it away. The window stays with it.
     fn trace(&mut self, st: &State, motion: Motion) -> Result<()> {
-        let (wanted, time) = (st.cfg.bar.line && !self.kept_off, motion.popover());
+        let (wanted, time) = (st.cfg.bar.line && !st.cfg.bar.hidden && !self.kept_off, motion.popover());
         if self.side == Side::Gone {
             if !wanted {
                 self.hide_at = self.hide_at.or((!self.out).then(|| Instant::now() + time));
@@ -1018,7 +1018,7 @@ impl Overlay {
         if self.covers {
             v.push((0, 0, self.m.w, self.m.h, 0));
         }
-        if self.side != Side::Here && !self.kept_off {
+        if self.side != Side::Here && !self.kept_off && !st.cfg.bar.hidden {
             // A thread at the edge brings the bar back.
             let r = strip_rect(&Monitor { x: 0, y: 0, ..self.m.clone() }, self.edge, self.strip());
             v.push(match self.edge {

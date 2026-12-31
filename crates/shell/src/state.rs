@@ -171,6 +171,8 @@ pub enum Field {
     WifiPassword,
     Town,
     Github,
+    /// The shortcut of the bar.
+    BarKey,
     Calendar,
     /// A file or address with limits.
     Limits,

@@ -4,7 +4,7 @@ What Haneul changed since Smooth v0.7.1. The history of Smooth itself is in [CHA
 
 ## Unreleased
 
-Changes from 29 and 30 December 2026.
+Changes from 29 to 31 December 2026.
 
 ### Added
 
@@ -17,6 +17,10 @@ Changes from 29 and 30 December 2026.
 - Scripts that save and restore what Smooth and Haneul can change in Windows, with tests that touch only a scratch key and a temporary folder.
 - [SYSTEM-CHANGES.md](docs/SYSTEM-CHANGES.md): what is changed in Windows, when, and what undoes it.
 - The logic for named groups of windows in Alt+Tab. Nothing in the interface uses it yet.
+- Ctrl+Alt+B shows and hides the bar. Hidden, it keeps no room and the screen edge does not bring it back; the Windows taskbar
+  stays hidden. The pill still comes out for what it has to say, as with *Hide by itself: Always*, and what is opened by
+  keyboard stands without the bar. The state is remembered. *Settings → Shortcuts* changes or removes the shortcut, and
+  *Settings → Bar* has the same switch. AltGr does not count as Ctrl+Alt, and in games the shortcut is left to the game.
 
 ### Changed
 

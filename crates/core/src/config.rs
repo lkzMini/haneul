@@ -438,6 +438,8 @@ pub struct General {
     pub search_key: bool,
     /// Ctrl+Win opens the Start menu of Windows, while Win alone opens ours.
     pub windows_start_key: bool,
+    /// Shows and hides the bar, written like `Ctrl+Alt+B`. Empty for no shortcut.
+    pub bar_key: String,
     /// It was only about the Windows key at first, and called so.
     #[serde(alias = "win_opens")]
     pub start_opens: StartOpens,
@@ -504,6 +506,8 @@ pub struct Bar {
     /// Open panels beside the bar without moving its islands.
     pub floating_panels: bool,
     pub hide: Hide,
+    /// Put away with its shortcut, on every screen. It keeps no room and the edge does not call it.
+    pub hidden: bool,
     /// The edge lights up under the pointer that calls the bar.
     pub edge_glow: bool,
     /// A thin line stays at the edge while the bar is hidden.
@@ -1128,6 +1132,7 @@ impl Default for General {
             clips_key: true,
             search_key: true,
             windows_start_key: true,
+            bar_key: crate::shortcut::BAR.into(),
             start_opens: StartOpens::Launcher,
             clock: Clock::Auto,
             week: Week::Auto,
@@ -1171,6 +1176,7 @@ impl Default for Bar {
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
             hide: Hide::Never,
+            hidden: false,
             edge_glow: true,
             line: false,
             on_alert: false,
@@ -1446,6 +1452,10 @@ impl Config {
         let size = &mut self.general.size;
         *size = if size.is_finite() { size.clamp(General::SIZE_MIN, General::SIZE_MAX).round() } else { 100.0 };
         self.bar.repair();
+        let key = &mut self.general.bar_key;
+        if !key.is_empty() {
+            *key = crate::shortcut::name(crate::shortcut::parse(key).or_else(|| crate::shortcut::parse(crate::shortcut::BAR)).unwrap_or_default());
+        }
         self.clocks.list = crate::world_clocks::tidy(std::mem::take(&mut self.clocks.list));
         let mut seen = std::collections::HashSet::new();
         self.quick.tiles.retain(|t| seen.insert(*t));
@@ -1527,6 +1537,15 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_hidden_bar_and_its_shortcut_are_remembered() {
+        let mut c = Config::default();
+        assert_eq!((c.bar.hidden, c.general.bar_key.as_str()), (false, "Ctrl+Alt+B"));
+        (c.bar.hidden, c.general.bar_key) = (true, "Ctrl+Shift+F9".into());
+        assert_eq!(Config::parse(&c.text().unwrap()), c);
+        let key = |k: &str| Config::parse(&format!("[general]\nbar_key = \"{k}\"")).general.bar_key;
+        assert_eq!([key("alt+ctrl+h"), key(""), key("Win+B")], ["Ctrl+Alt+H", "", "Ctrl+Alt+B"]);
+    }
     #[test]
     fn what_start_opens_was_about_one_key_before() {
         for (file, is) in

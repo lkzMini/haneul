@@ -1,6 +1,7 @@
 //! The keys the shell answers instead of Windows. The hook has a thread to itself: whatever the
 //! rest of the program does, typing stays immediate.
 use crate::Post;
+use smooth_core::shortcut;
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering::Relaxed};
 use windows::Win32::Foundation::*;
@@ -26,6 +27,8 @@ pub enum Key {
     Notifications,
     Tray,
     Search,
+    /// The shortcut that shows and hides the bar, see `BAR`.
+    Bar,
     /// Win+V: what was copied.
     Clips,
     /// Ctrl+Win+V: the volume of each app, and where the sound goes.
@@ -63,6 +66,8 @@ pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
 pub static SEARCH: AtomicBool = AtomicBool::new(false);
 pub static NOTES: AtomicBool = AtomicBool::new(false);
+/// The shortcut for `Key::Bar` as `smooth_core::shortcut` numbers it; 0 for none.
+pub static BAR: AtomicU32 = AtomicU32::new(0);
 /// Whether anybody wants to know of `Key::Language`: 1 for another language, 2 also for another way to write the same one.
 pub static LANGUAGE: AtomicU8 = AtomicU8::new(0);
 /// Whether anybody wants to know of `Key::Lock`.
@@ -291,6 +296,8 @@ struct On {
     clips: bool,
     search: bool,
     notes: bool,
+    /// See `BAR`.
+    bar: u32,
     switching: bool,
     /// This is the key above Tab, and Alt with it is ours. What it types depends on the keyboard.
     above_tab: bool,
@@ -442,6 +449,17 @@ impl Machine {
                 return out;
             }
             _ => {}
+        }
+        if on.bar != 0 && vk == (on.bar & 0xFF) as u16 && !on.switching && !self.win {
+            let ctrl = self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize];
+            // AltGr is Ctrl and Alt together, and types.
+            let altgr = self.down[VK_RMENU.0 as usize] && self.down[VK_LCONTROL.0 as usize];
+            let is = |held: bool, bit: u32| held == (on.bar & bit != 0);
+            if !altgr && is(ctrl, shortcut::CTRL) && is(self.alt, shortcut::ALT) && is(self.shift, shortcut::SHIFT) {
+                // Letting go of Alt alone would open the menu of the window.
+                self.alt_kept |= down && self.alt;
+                return Verdict { swallow: true, mask: false, undo: false, key: (down && !was).then_some(Key::Bar) };
+            }
         }
         // Together with another key they can be the shortcut of a program, and Windows takes them for the volume if nobody does.
         let plain = !self.win && !self.alt && !self.shift && !self.down[VK_LCONTROL.0 as usize] && !self.down[VK_RCONTROL.0 as usize];
@@ -797,6 +815,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     clips: CLIPS.load(Relaxed),
                     search: SEARCH.load(Relaxed),
                     notes: NOTES.load(Relaxed),
+                    bar: BAR.load(Relaxed),
                     switching: SWITCHING.load(Relaxed),
                     // By its place on the keyboard.
                     above_tab: k.scanCode == 0x29 && !k.flags.contains(LLKHF_EXTENDED) && SAME_APP.load(Relaxed),
@@ -941,6 +960,7 @@ mod tests {
         clips: true,
         search: true,
         notes: true,
+        bar: 0,
         switching: false,
         above_tab: false,
         deaf: false,
@@ -1098,6 +1118,28 @@ mod tests {
         assert_eq!(v[1], Verdict { swallow: true, mask: true, undo: false, key: Some(Key::System) });
         assert!(v[2].swallow && v[3].swallow && v[2..].iter().all(|v| v.key.is_none()));
         assert_eq!(run(&mut Machine::default(), &On { win: false, ..ALL }, &[(LWIN, true), (VK_X.0, true)])[1], Verdict::default());
+    }
+    #[test]
+    fn the_shortcut_of_the_bar() {
+        const CTRL: u16 = VK_LCONTROL.0;
+        const B: u16 = 0x42;
+        let on = On { bar: shortcut::parse(shortcut::BAR).unwrap(), ..ALL };
+        let press = [(CTRL, true), (ALT, true), (B, true), (B, true), (B, false), (ALT, false), (CTRL, false)];
+        let v = run(&mut Machine::default(), &on, &press);
+        assert_eq!(v[2], Verdict { swallow: true, mask: false, undo: false, key: Some(Key::Bar) });
+        assert_eq!((v[3].key, v[3].swallow, v[4].swallow), (None, true, true), "once, and the release goes nowhere either");
+        assert!(v[5].mask, "no menu of the window");
+        // Switched off, with too few or too many keys, with Win, or as AltGr it is not ours.
+        assert!(run(&mut Machine::default(), &ALL, &press).iter().all(|v| v.key.is_none() && !v.swallow));
+        for keys in [&[(CTRL, true), (B, true)][..], &[(ALT, true), (B, true)], &[(CTRL, true), (ALT, true), (VK_LSHIFT.0, true), (B, true)], &[(CTRL, true), (VK_RMENU.0, true), (B, true)]] {
+            let v = run(&mut Machine::default(), &on, keys);
+            assert!(v.iter().all(|v| v.key.is_none() && !v.swallow), "{keys:?}");
+        }
+        let v = run(&mut Machine::default(), &on, &[(LWIN, true), (CTRL, true), (ALT, true), (B, true)]);
+        assert_eq!((v[3].key, v[3].swallow), (None, false));
+        // The right keys count like the left ones.
+        let v = run(&mut Machine::default(), &on, &[(VK_RCONTROL.0, true), (ALT, true), (B, true)]);
+        assert_eq!(v[2].key, Some(Key::Bar));
     }
     #[test]
     fn win_n_opens_notifications() {

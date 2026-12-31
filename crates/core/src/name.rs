@@ -30,6 +30,11 @@ pub const OWN_TEXTS: &[&str] = &[
     "Tomorrow, there",
     "Two days ago",
     "In two days",
+    "Hide the bar",
+    "It keeps no room, and the screen edge does not bring it back",
+    "Show or hide the bar",
+    "Such as Ctrl+Alt+B. Empty for none",
+    "Use Ctrl or Alt with a letter, a digit or F1–F12",
 ];
 
 /// The translations are those of Smooth and stay as they are in the files. Korean words change with the sound a name ends in.

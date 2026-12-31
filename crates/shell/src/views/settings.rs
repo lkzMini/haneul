@@ -383,6 +383,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "bar.apps_on",
             "bar.floating_panels",
             "bar.hide",
+            "bar.hidden",
             "bar.edge_glow",
             "bar.line",
             "bar.on_alert",
@@ -492,7 +493,17 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "alerts.shots",
             "alerts.downloads",
         ],
-        Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "general.windows_start_key", "general.start_opens", "switcher.same_app"],
+        Page::Keys => &[
+            "general.win_key",
+            "general.alt_tab",
+            "general.media_keys",
+            "general.clips_key",
+            "general.search_key",
+            "general.windows_start_key",
+            "general.bar_key",
+            "general.start_opens",
+            "switcher.same_app",
+        ],
         Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.grouped", "ai.warn"],
         Page::Feeds => &["weather.units", "weather.air"],
         Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.forget_days", "feeds.remember"],
@@ -693,6 +704,7 @@ fn bar(l: &mut List) {
             picks!(cfg.bar.apps_on, bar.apps_on; tr("Every app") => AppsOn::Everywhere, tr("All on main") => AppsOn::MainAndOwn, tr("Only its own") => AppsOn::Own),
         );
     }
+    l.toggle(tr("Hide the bar"), tr("It keeps no room, and the screen edge does not bring it back"), cfg.bar.hidden, |c| c.bar.hidden ^= true);
     hiding(l, cfg.bar.hide, |h| Rc::new(move |c: &mut Config| c.bar.hide = h));
     if cfg.bar.hide == Hide::Never {
         let ends = if cfg.bar.edge.upright() { tr("Maximised windows end beside it") } else { tr("Maximised windows end above it") };
@@ -1194,7 +1206,10 @@ fn keys(l: &mut List) {
             l.toggle("Ctrl+Win", tr("Opens the Start menu of Windows"), cfg.general.windows_start_key, |c| c.general.windows_start_key ^= true);
         }
     }
+    l.section("Haneul");
+    l.field(tr("Show or hide the bar"), tr("Such as Ctrl+Alt+B. Empty for none"), Field::BarKey, "—");
     l.section(tr("All shortcuts"));
+    let bar = cfg.general.bar_key.replace('+', " + ");
     for (k, t) in [
         ("Win", if cfg.general.start_opens == StartOpens::Launcher && !cfg.search.windows_start { tr("Launcher") } else { tr("Start and search") }),
         ("Ctrl + Win", tr("Opens the Start menu of Windows")),
@@ -1204,13 +1219,14 @@ fn keys(l: &mut List) {
         ("Win + X", tr("System tools")),
         ("Win + N", tr("Notifications")),
         ("Win + B", tr("Apps in the background")),
+        (bar.as_str(), tr("Show or hide the bar")),
         ("Win + V", tr("What you copied")),
         ("Win + Ctrl + V", tr("Sound")),
         ("Alt + Tab", tr("Switch windows")),
         ("Ctrl + ↵", tr("Open a result as administrator")),
         ("Esc", tr("Close")),
     ] {
-        if let Some(q) = l.row(t, "", 190.0) {
+        if let Some(q) = l.row(t, "", 190.0).filter(|_| !k.is_empty()) {
             let w = l.ui.p.measure(k, 12.5, 600) + 20.0;
             let r = rect(q.right() - w, q.cy() - 13.0, w, 26.0);
             l.ui.plate(r, 8.0, l.ui.c.track);

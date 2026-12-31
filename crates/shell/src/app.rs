@@ -21,6 +21,7 @@ use smooth_core::edit::TextBox;
 use smooth_core::i18n::{comma, pair, tr};
 use smooth_core::jumps::{has_recent, Group};
 use smooth_core::lyrics::{self, Song};
+use smooth_core::shortcut;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
 use smooth_core::tray_menu::{self, Foreground, MenuFocus};
@@ -1064,7 +1065,7 @@ impl App {
             Tick::Reveal => {
                 // A window may have come into the corner by now.
                 self.look_around();
-                if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_edge(s)) {
+                if let Some(s) = self.screens.iter().find(|s| !self.st.cfg.bar.hidden && s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_edge(s)) {
                     self.revealed = Some(s.m.id);
                     self.look_around();
                 }
@@ -2283,7 +2284,9 @@ impl App {
         keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
         let locks = self.st.cfg.pill.changes;
         keys::LOCKS.store(on && locks, Relaxed);
-        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || locks) {
+        let bar = shortcut::parse(&g.bar_key).filter(|_| on).unwrap_or(0);
+        keys::BAR.store(bar, Relaxed);
+        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || locks || bar != 0) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -2317,7 +2320,7 @@ impl App {
         // too, to leave the window in front its buttons.
         let follow = |h: Hide| h == Hide::Covered || h == Hide::Always && matches!(c.bar.edge, Edge::Top | Edge::Right);
         wins::FOLLOW.store(c.bar.backing == Backing::Filled || self.screens.iter().any(|s| follow(self.st.hide_on(s.m.id))), Relaxed);
-        let on = c.bar.reserve_space && c.general.replace_taskbar && !self.run.trial && !self.xbox;
+        let on = c.bar.reserve_space && !c.bar.hidden && c.general.replace_taskbar && !self.run.trial && !self.xbox;
         for s in &mut self.screens {
             s.reserve(&self.st, on && self.st.hide_on(s.m.id) == Hide::Never);
         }
@@ -2541,7 +2544,7 @@ impl App {
             self.take_keys();
         }
         for s in &mut self.screens {
-            let there = matches!(s.edge, Edge::Top | Edge::Right) && self.st.hide_on(s.m.id) != Hide::Never;
+            let there = !self.st.cfg.bar.hidden && matches!(s.edge, Edge::Top | Edge::Right) && self.st.hide_on(s.m.id) != Hide::Never;
             let on = there && self.st.wins.iter().any(|w| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.corner()));
             s.spare(&self.st, on);
         }
@@ -2570,14 +2573,16 @@ impl App {
                 self.dirty |= topic::CLOCK;
             }
             let s = &self.screens[n];
-            let away = full || self.st.hide_on(id) == Hide::Always || self.reached.contains(&id);
+            // Put away with its shortcut it does not come back by itself. What is opened then stands without it.
+            let hidden = self.st.cfg.bar.hidden;
+            let away = hidden || full || self.st.hide_on(id) == Hide::Always || self.reached.contains(&id);
             // It does not leave from under the pointer, except for something that is full screen.
-            if away && !full && s.side == Side::Here && self.revealed.is_none() && self.near(s) {
+            if away && !hidden && !full && s.side == Side::Here && self.revealed.is_none() && self.near(s) {
                 self.revealed = Some(id);
                 self.after(Tick::Look, 400);
             }
             // As the taskbar of Windows does, until somebody has looked.
-            let called = away && !full && self.st.cfg.bar.on_alert && self.st.alerts(id) && !self.quiet();
+            let called = away && !hidden && !full && self.st.cfg.bar.on_alert && self.st.alerts(id) && !self.quiet();
             let s = &self.screens[n];
             let panel = self.shown.panel.as_ref().filter(|p| p.monitor == id).map(|p| in_the_middle(&p.what));
             let cargo = self.shown.cargo.as_ref().is_some_and(|c| s.concerns(c)) || self.taking.as_ref().is_some_and(|t| s.touches(t.size, t.at));
@@ -2589,8 +2594,8 @@ impl App {
             let side = Side::of(Scene {
                 away,
                 revealed: self.revealed == Some(id),
-                used: called || panel == Some(false) && !shot || panel.is_none() && menu,
-                middle: panel == Some(true) || cargo || s.card(&self.st).is_some() || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
+                used: !hidden && (called || panel == Some(false) && !shot || panel.is_none() && menu),
+                middle: panel == Some(true) || hidden && (panel.is_some() || menu) || cargo || s.card(&self.st).is_some() || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
                 news: pointed || shot || self.news(id, full),
             });
             if s.side != side {
@@ -2870,7 +2875,7 @@ impl App {
     pub fn prepare_settings(&mut self) {
         self.st.drafts.remove(&Field::Find);
         let c = &self.st.cfg;
-        for (f, t) in [(Field::Name, &c.general.name), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github)] {
+        for (f, t) in [(Field::Name, &c.general.name), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github), (Field::BarKey, &c.general.bar_key)] {
             self.st.drafts.insert(f, TextBox::new(t));
         }
         self.prepare_clocks();
@@ -3497,6 +3502,16 @@ impl App {
             self.look_around();
         } else if was.pill.changes != now.pill.changes {
             self.take_keys();
+        }
+        if was.general.bar_key != now.general.bar_key {
+            self.take_keys();
+        }
+        if was.bar.hidden != now.bar.hidden {
+            self.revealed = None;
+            self.reserve();
+            self.look_around();
+            // The clickable strip at the edge and the line there go or come with it.
+            self.dirty |= topic::VIEW;
         }
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();

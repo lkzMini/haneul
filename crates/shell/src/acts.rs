@@ -12,6 +12,7 @@ use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::layout::Seat;
 use smooth_core::removal::Remove;
+use smooth_core::shortcut;
 use smooth_core::start::{StartPins, Tile};
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
@@ -1077,7 +1078,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Words | Field::Engine | Field::Github | Field::Clock(_) => self.set_field(None),
+            Field::Name | Field::Words | Field::Engine | Field::Github | Field::BarKey | Field::Clock(_) => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -1097,6 +1098,15 @@ impl App {
                 }
             }),
             Field::Words => self.set(|c| c.pill.words = t),
+            Field::BarKey => {
+                match shortcut::parse(&t) {
+                    Some(code) => self.set(|c| c.general.bar_key = shortcut::name(code)),
+                    None if t.is_empty() => self.set(|c| c.general.bar_key.clear()),
+                    None => self.say(tr("Use Ctrl or Alt with a letter, a digit or F1–F12"), &t),
+                }
+                // Written the one way, or what it was before.
+                self.st.drafts.insert(f, TextBox::new(&self.st.cfg.general.bar_key));
+            }
             Field::Engine => {
                 let own = if t.is_empty() || t.contains("://") { t } else { format!("https://{t}") };
                 self.set(|c| c.search.own = own)
