@@ -1905,6 +1905,8 @@ mod tests {
         st.cfg.status.seconds = true;
         st.battery = Some(smooth_platform::power::Battery { percent: 100, charging: false, plugged: true, saver: false, minutes: None });
         st.track = Some(crate::state::tests::track("player", true));
+        // Without a clock their island is empty. A long name is the one that could make it wider.
+        st.clocks = ["Seoul", "Argentina Standard Time, Buenos Aires"].map(|n| crate::state::WorldClock { name: n.into(), offset: Some(720) }).to_vec();
         for edge in [Edge::Left, Edge::Right] {
             st.cfg.bar.edge = edge;
             st.keys = None;
