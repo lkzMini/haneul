@@ -41,7 +41,7 @@ Changes from 29 to 31 December 2026.
   running, except with `--try`. What still says Smooth, and why, is in [NAMES.md](docs/NAMES.md).
 - The settings are a window of their own: on the bar and in Alt+Tab, open until it is closed. Its place, size and page are remembered.
 - A finer look: the bar and its islands are lower, the islands stand closer together and have less room inside, and there is
-  less between the windows and the bar, around panels and within them. What is clicked stays at least 34 px high. The
+  less between the windows and the bar, around panels and within them. Islands are 38 high, and what is clicked within one at least 30. The
   distance from the screen edge starts at 4 instead of 8.
 - The mark for scrolling stands beside a list instead of on it, thin at rest and wider under the pointer.
 - *About* names Smooth and Smooth Desktop, their licence and what Haneul is.
