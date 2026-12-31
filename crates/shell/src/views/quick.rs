@@ -12,7 +12,7 @@ use smooth_platform::vpn;
 use std::rc::Rc;
 
 const W: f32 = 384.0;
-const PAD: f32 = 16.0;
+const PAD: f32 = 12.0;
 const TRAY_COLS: usize = 8;
 /// Where Windows has its Bluetooth devices, and pairs new ones.
 const DEVICES: &str = "ms-settings:bluetooth";

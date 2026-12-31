@@ -9,7 +9,7 @@ use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
 
 const W: f32 = 456.0;
-const PAD: f32 = 18.0;
+const PAD: f32 = 14.0;
 /// The list under the tabs, with three notifications in it, and with six.
 const LIST: f32 = 186.0;
 const LIST_MOST: f32 = 406.0;
@@ -768,7 +768,7 @@ mod tests {
         assert_eq!(list(&st, 1080.0), five, "the tabs stay where they are, whichever is chosen");
         st.notes = notes(40);
         assert_eq!(list(&st, 1080.0), LIST_MOST);
-        assert_eq!(list(&st, 680.0), LIST, "a low screen keeps it as it was");
+        assert_eq!(list(&st, 660.0), LIST, "a low screen keeps it as it was");
     }
     #[test]
     fn every_event_of_a_full_day_can_be_reached() {

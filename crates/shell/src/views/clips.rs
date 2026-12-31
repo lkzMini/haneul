@@ -10,7 +10,7 @@ use smooth_core::qr::Code;
 use smooth_core::stash::{Sort, StashItem, StashKind};
 use smooth_core::{rect, Rect};
 
-const PAD: f32 = 18.0;
+const PAD: f32 = 14.0;
 const TOP: f32 = 44.0;
 const LIST: f32 = 440.0;
 const ROW: f32 = 56.0;

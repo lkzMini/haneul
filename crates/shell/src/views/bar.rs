@@ -17,9 +17,9 @@ use smooth_platform::media::Cmd;
 use smooth_platform::stats::{Disk, Gpu};
 use smooth_platform::tray::Pace;
 
-pub const H: f32 = 40.0;
-pub const PILL_H: f32 = 46.0;
-pub const SLOT: f32 = 42.0;
+pub const H: f32 = 38.0;
+pub const PILL_H: f32 = 42.0;
+pub const SLOT: f32 = 40.0;
 /// The sprite of the mark, among those of the apps, and the picture for it among the chosen ones.
 pub const START: &str = "start:";
 pub const BIN: &str = "shell:RecycleBinFolder";
@@ -30,6 +30,15 @@ pub const SHOT_ROUND: f32 = 10.0;
 /// The most room for words of one's own.
 const WORDS_W: f32 = 320.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
+
+/// How much is left of room of that width.
+fn trimmed(w: f32) -> f32 {
+    if w > 5.0 {
+        (w * 0.7).round()
+    } else {
+        w
+    }
+}
 
 /// Lays things out along the bar: from left to right, or `down`. Without a painter it only measures.
 struct Flow<'u, 'a, 'p> {
@@ -75,7 +84,12 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
         }
         self.x += w;
     }
+    /// Room that says nothing. The wider it is, the more of it goes: what keeps a sign apart from its number stays.
     fn gap(&mut self, w: f32) {
+        self.x += trimmed(w);
+    }
+    /// Room that was worked out, and is taken as it is.
+    fn room(&mut self, w: f32) {
         self.x += w;
     }
     fn text(&mut self, s: &str, size: f32, weight: u16, col: Color) {
@@ -127,7 +141,7 @@ pub fn pill_width(st: &State, sh: &Shared, ctx: Ctx) -> f32 {
 }
 pub fn pill_height(st: &State, monitor: isize) -> f32 {
     match st.pill(monitor) {
-        Pill::Toast => 62.0,
+        Pill::Toast => 58.0,
         _ => PILL_H,
     }
 }
@@ -595,7 +609,7 @@ fn clocks(f: &mut Flow, st: &State, ctx: Ctx) {
         let (name, digits) = (f.wide(&clock.name, 12.5, 400).ceil().min(PLACE_W) + 1.0, f.wide(&hour, 13.0, 600).max(f.wide(&time, 13.0, 600)).ceil() + 1.0);
         let day = if mark.is_empty() { 0.0 } else { f.wide(mark, 10.0, 600).ceil() + 3.0 };
         f.add(8.0 + name + 6.0 + digits + day + 8.0, |ui, r| {
-            open(ui, r.inset(0.0, 5.0), clock.words(st));
+            open(ui, r.inset(0.0, 3.0), clock.words(st));
             let mut a = r.inset(8.0, 0.0);
             ui.text(&clock.name, a.cut_left(name), 12.5, 400, c.dim);
             a.cut_left(6.0);
@@ -607,7 +621,7 @@ fn clocks(f: &mut Flow, st: &State, ctx: Ctx) {
     if !rest.is_empty() {
         let (n, words) = ("···", rest.iter().map(|x| x.words(st)).collect::<Vec<_>>().join("\n"));
         f.add(if down { 22.0 } else { 34.0 }, |ui, r| {
-            open(ui, if down { r.inset(3.0, 0.0) } else { r.inset(0.0, 5.0) }, words);
+            open(ui, if down { r.inset(3.0, 0.0) } else { r.inset(0.0, 3.0) }, words);
             ui.center(n, r, 13.0, 600, c.dim);
         });
     }
@@ -621,8 +635,8 @@ pub fn desk_name(st: &State, n: usize) -> String {
         name => format!("{} · {name}", n + 1),
     }
 }
-fn desks(f: &mut Flow, st: &State) {
-    let (c, edge) = (f.c, st.cfg.bar.edge);
+fn desks(f: &mut Flow, st: &State, ctx: Ctx) {
+    let (c, edge) = (f.c, edge(st, ctx.monitor));
     f.gap(8.0);
     for (n, d) in st.desks.all.iter().enumerate() {
         let on = n == st.desks.shown;
@@ -721,7 +735,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
         Island::Clocks => return clocks(f, st, ctx),
-        Island::Desktops => return desks(f, st),
+        Island::Desktops => return desks(f, st, ctx),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(6.0);
@@ -804,7 +818,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             // All of a date in numbers is too long for an upright bar.
             let date = st.bar_date(if f.down && st.cfg.status.date != DateShows::Off { DateShows::Day } else { st.cfg.status.date });
             // With everything hidden there would be no island left to click on.
-            let clock = st.cfg.status.shows(Symbol::Clock) || date.is_empty() && f.x == 6.0;
+            let clock = st.cfg.status.shows(Symbol::Clock) || date.is_empty() && f.x <= 6.0;
             if !clock && date.is_empty() {
                 f.gap(6.0);
                 return;
@@ -1036,7 +1050,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.x = 5.0;
             let down = f.down;
             f.add(if down { 30.0 } else { 74.0 }, |ui, r| {
-                let r = if down { r.inset(5.0, 0.0) } else { r.inset(0.0, 5.0) };
+                let r = if down { r.inset(5.0, 0.0) } else { r.inset(0.0, 3.0) };
                 match st.desktops.get(&ctx.monitor) {
                     Some(b) => ui.p.image(b, r, r.h / 2.0, 1.0),
                     None => ui.p.fill(r, r.h / 2.0, c.track),
@@ -1278,7 +1292,7 @@ const COVER: f32 = 48.0;
 fn song(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
     let c = ui.c;
     let full = ui.p.measure(&t.title, 13.0, 600);
-    let (title, artist) = if t.artist.is_empty() { (r, None) } else { (rect(r.x, 6.0, r.w, 18.0), Some(rect(r.x, 23.0, r.w, 16.0))) };
+    let (title, artist) = if t.artist.is_empty() { (r, None) } else { (rect(r.x, 4.0, r.w, 18.0), Some(rect(r.x, 21.0, r.w, 16.0))) };
     let style = Ui::style(13.0, 600, c.text, Align::Left);
     if full > r.w && st.cfg.look.marquee && st.moves() && !st.saving() {
         ui.out.marquee = Some((title, t.title.clone(), style));
@@ -1305,9 +1319,9 @@ fn sung(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
     };
     // A long line is written smaller before it is cut short.
     let size = [13.5, 12.5, 11.5].into_iter().find(|s| ui.p.measure(line, *s, 600) <= r.w).unwrap_or(11.5);
-    let high = if below.is_empty() { r.center(r.w, 22.0) } else { rect(r.x, 5.0, r.w, 20.0) };
+    let high = if below.is_empty() { r.center(r.w, 22.0) } else { rect(r.x, 3.0, r.w, 20.0) };
     ui.out.verse = Some((high, line.into(), Ui::style(size, 600, ui.c.text, Align::Center)));
-    ui.center(&below, rect(r.x, 24.0, r.w, 15.0), 11.0, 400, ui.c.dim);
+    ui.center(&below, rect(r.x, 22.0, r.w, 15.0), 11.0, 400, ui.c.dim);
 }
 fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     let now = st.pill(ctx.monitor);
@@ -1369,7 +1383,7 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
                     return ui.text(&title, r, 13.0, 600, if waits { c.warn } else { c.text });
                 }
                 ui.text(&title, rect(r.x, 6.0, r.w, 18.0), 13.0, 600, c.text);
-                ui.text(doing(a.phase), rect(r.x, 23.0, r.w, 16.0), 11.5, 400, if waits { c.warn } else { c.dim });
+                ui.text(doing(a.phase), rect(r.x, 21.0, r.w, 16.0), 11.5, 400, if waits { c.warn } else { c.dim });
             });
             f.gap(18.0);
         }
@@ -1415,7 +1429,7 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
                 KEY
             } else {
                 let step = ((room - 8.0) / 3.0).clamp(KEY, KEY + 10.0);
-                f.gap(((room - 8.0 - 3.0 * step) / 2.0).max(0.0));
+                f.room(((room - 8.0 - 3.0 * step) / 2.0).max(0.0));
                 step
             };
             let play = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
@@ -1482,7 +1496,7 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             let site = n.source.as_ref().map_or(0.0, |s| (f.sh.measure(s, 11.5, 400, None).0 + 10.0).min(165.0));
             let w = (f.sh.measure(&n.title, 13.5, 600, None).0 + site).max(f.sh.measure(&body, 12.5, 400, None).0).clamp(150.0, 330.0).ceil() + 2.0;
             f.add(w, |ui, r| {
-                ui.headline(if n.title.is_empty() { &n.app } else { &n.title }, n.source.as_deref(), rect(r.x, 11.0, r.w, 20.0), 13.5);
+                ui.headline(if n.title.is_empty() { &n.app } else { &n.title }, n.source.as_deref(), rect(r.x, 9.0, r.w, 20.0), 13.5);
                 ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
             });
             f.gap(8.0);
@@ -1502,7 +1516,7 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
         }
         Pill::Shot => {
             let Some((shot, item, place)) = st.shot.and_then(|s| Some((s, st.stash.get(s.id)?, shot_place(st)?))) else { return };
-            f.gap(SHOT_GAP);
+            f.room(SHOT_GAP);
             f.add(place.w, |ui, r| {
                 let r = r.center(place.w, place.h);
                 match item.face().and_then(|p| st.icon(&format!("{}{p}", crate::icons::BIG))) {
@@ -1519,7 +1533,7 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             let w = f.sh.measure(title, 13.0, 600, None).0.max(f.sh.measure(sub, 11.5, 400, None).0).ceil() + 2.0;
             f.add(w, |ui, r| {
                 ui.text(title, rect(r.x, 6.0, r.w, 18.0), 13.0, 600, c.text);
-                ui.text(sub, rect(r.x, 23.0, r.w, 16.0), 11.5, 400, c.dim);
+                ui.text(sub, rect(r.x, 21.0, r.w, 16.0), 11.5, 400, c.dim);
             });
             f.gap(20.0);
         }
@@ -1724,9 +1738,12 @@ fn lines(f: &mut Flow, time: &str, date: &str) {
 fn hint(f: &mut Flow, glyph: char, what: &str, how: &str, wide: f32) {
     let c = f.c;
     let w = f.wide(what, 13.5, 600).min(230.0).ceil() + 1.0;
-    let more = if how.is_empty() { 0.0 } else { 9.0 + f.wide(how, 12.5, 400).ceil() };
-    let side = ((wide - 63.0 - w - more) / 2.0).max(0.0);
-    f.gap(16.0 + side);
+    let more = if how.is_empty() { 0.0 } else { trimmed(8.0) + 1.0 + f.wide(how, 12.5, 400).ceil() };
+    // What the sign and the gaps around the words take of the width.
+    let taken = trimmed(16.0) + 18.0 + trimmed(11.0) + trimmed(18.0);
+    let side = ((wide - taken - w - more) / 2.0).max(0.0);
+    f.gap(16.0);
+    f.room(side);
     f.icon(glyph, 16.0, c.dim);
     f.gap(11.0);
     f.add(w, |ui, r| ui.text(what, r, 13.5, 600, c.text));
@@ -1734,12 +1751,13 @@ fn hint(f: &mut Flow, glyph: char, what: &str, how: &str, wide: f32) {
         f.gap(8.0);
         f.text(how, 12.5, 400, c.dim);
     }
-    f.gap(18.0 + side);
+    f.gap(18.0);
+    f.room(side);
 }
 /// A line that shows how much, and the number.
 fn level(f: &mut Flow, v: f32, wide: f32) {
     let c = f.c;
-    let room = wide - f.x - 29.0 - f.wide("100%", 13.0, 600).ceil();
+    let room = wide - f.x - (trimmed(12.0) + trimmed(16.0) + 1.0) - f.wide("100%", 13.0, 600).ceil();
     f.add(if room < 80.0 { 130.0 } else { room }, |ui, r| {
         let b = rect(r.x, r.cy() - 3.0, r.w, 6.0);
         ui.p.fill(b, 3.0, c.track);

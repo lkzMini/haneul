@@ -8,12 +8,12 @@ use smooth_core::layout::{fit_apps, grow, make_room, rows, Item, Placed, Seat};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
-pub const GAP: f32 = 8.0;
+pub const GAP: f32 = 4.0;
 /// How far panels stay from the edges of the screen at least.
-const MARGIN: f32 = 8.0;
+const MARGIN: f32 = 4.0;
 /// How deep the strip is that is kept free for the bar.
 pub fn strip(st: &State, monitor: isize) -> f32 {
-    st.cfg.bar.distance + st.thick(monitor) + 4.0
+    st.cfg.bar.distance + st.thick(monitor) + 2.0
 }
 
 /// Are there apps the bar of a screen has no room for?
@@ -551,7 +551,7 @@ mod tests {
     #[test]
     fn what_is_clicked_stays_longer_than_what_is_read() {
         let sh = shared();
-        let (mut ctx, mut st) = screen(1000.0, 900.0);
+        let (mut ctx, mut st) = screen(940.0, 900.0);
         spread(&mut st);
         let v = islands(&st, &sh, &mut ctx, None);
         let on = |i| v.iter().any(|x| x.0 == i);
@@ -607,7 +607,8 @@ mod tests {
             let open = islands(&st, &sh, &mut ctx, Some((i, size)));
             let panel = open.iter().find(|p| p.0 == i).unwrap().1;
             assert_eq!((panel.w, panel.h), size);
-            assert!(panel.x >= margin && panel.right() <= ctx.w - margin);
+            // One that is wider than all that is left of the screen cannot keep the margins.
+            assert!(size.0 > ctx.w - 2.0 * margin || panel.x >= margin && panel.right() <= ctx.w - margin);
         }
     }
     #[test]
@@ -771,7 +772,7 @@ mod tests {
                 let pill = seat(v.iter().find(|i| i.0 == Island::Pill).unwrap().1);
                 let last = edge.turn((ctx.w, ctx.h)).0 - seat(v[v.len() - 1].1).end();
                 assert_eq!((pill.off, seat(v[0].1).at, last), (distance, distance, distance), "{edge:?}");
-                assert_eq!(strip(&st, 1) - pill.far(), 4.0, "the windows end just above it");
+                assert_eq!(strip(&st, 1) - pill.far(), 2.0, "the windows end just above it");
             }
         }
     }

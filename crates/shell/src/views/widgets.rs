@@ -12,7 +12,7 @@ use smooth_platform::media::{Button, Cmd, Player};
 use smooth_platform::stats::{By, Gpu};
 use smooth_platform::wins::Win;
 
-const PAD: f32 = 18.0;
+const PAD: f32 = 14.0;
 const TOP: usize = 6;
 const TRANSPORT: f32 = 44.0;
 /// One window among those of an app.
@@ -830,7 +830,7 @@ mod tests {
         let day = |i| Day { date: first.add(i), low: -20.0, high: 30.0, sky: Sky::Rain, rain: 100.0, uv: None, sun: None };
         let days: Vec<_> = (0..7).map(day).collect();
         st.weather = Some(Weather { at: (first, 0), temp: 1.0, feels: 1.0, wind: 1.0, humidity: 1.0, sky: Sky::Rain, day: true, air: None, hours: vec![], days });
-        for (h, n) in [(1080.0, 7), (540.0, 6), (480.0, 4)] {
+        for (h, n) in [(1080.0, 7), (540.0, 7), (480.0, 4)] {
             let ctx = Ctx { apps: 10, fewer: 0, monitor: 1, w: 960.0, h };
             let (w, tall) = size(&st, ctx, &What::Weather);
             let days: Vec<_> = easel.draw(&st, ctx, (w, tall), |ui| draw(ui, &What::Weather)).spots.into_iter().filter(|s| matches!(s.act, Act::Forecast(_))).collect();

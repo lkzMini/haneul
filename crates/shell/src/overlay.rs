@@ -101,7 +101,7 @@ pub fn place_of(st: &State, sh: &Shared, ctx: Ctx, p: &Panel, apps: Option<Rect>
         What::Switcher if st.cfg.switcher.place == SwitcherAt::Bar => {
             let (edge, screen) = (st.edge(ctx.monitor), (ctx.w, ctx.h));
             let middle = Seat { at: edge.turn(screen).0 / 2.0, ..Default::default() };
-            layout::above(st, ctx, edge.place(screen, middle), s, 10.0)
+            layout::above(st, ctx, edge.place(screen, middle), s, 6.0)
         }
         What::Find => layout::upper(ctx, s),
         w if in_the_middle(w) => layout::middle(ctx, s),
@@ -112,7 +112,7 @@ pub fn place_of(st: &State, sh: &Shared, ctx: Ctx, p: &Panel, apps: Option<Rect>
         // Magnified apps reach above the bar.
         What::Tip(_) => layout::above(st, ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
         w if floats(st, w) => layout::popover(st, ctx, p.from, s),
-        _ => layout::above(st, ctx, p.from, s, 10.0),
+        _ => layout::above(st, ctx, p.from, s, 6.0),
     }
 }
 

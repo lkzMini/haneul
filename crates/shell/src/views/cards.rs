@@ -7,13 +7,13 @@ use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 
 /// How wide such a panel is, in units of the interface.
-pub const PANEL_W: f32 = 240.0;
+pub const PANEL_W: f32 = 216.0;
 /// How many tasks fit on it; the rest are in the home panel.
 const TASKS: usize = 6;
-const PAD: f32 = 12.0;
-const HEAD: f32 = 28.0;
+const PAD: f32 = 8.0;
+const HEAD: f32 = 22.0;
 const ROW: f32 = 28.0;
-const CLOCK: f32 = 66.0;
+const CLOCK: f32 = 58.0;
 
 fn open_tasks(st: &State) -> impl Iterator<Item = (usize, &smooth_core::store::Todo)> {
     st.todos.iter().enumerate().filter(|t| !t.1.done)
