@@ -449,6 +449,8 @@ pub struct General {
     pub windows_start_key: bool,
     /// Shows and hides the bar, written like `Ctrl+Alt+B`. Empty for no shortcut.
     pub bar_key: String,
+    /// Opens "Move to" for the window in front, written the same way.
+    pub move_key: String,
     /// It was only about the Windows key at first, and called so.
     #[serde(alias = "win_opens")]
     pub start_opens: StartOpens,
@@ -1237,6 +1239,7 @@ impl Default for General {
             search_key: true,
             windows_start_key: true,
             bar_key: crate::shortcut::BAR.into(),
+            move_key: crate::shortcut::MOVE.into(),
             start_opens: StartOpens::Launcher,
             clock: Clock::Auto,
             week: Week::Auto,
@@ -1566,9 +1569,11 @@ impl Config {
         let size = &mut self.general.size;
         *size = if size.is_finite() { size.clamp(General::SIZE_MIN, General::SIZE_MAX).round() } else { 100.0 };
         self.bar.repair();
-        let key = &mut self.general.bar_key;
-        if !key.is_empty() {
-            *key = crate::shortcut::name(crate::shortcut::parse(key).or_else(|| crate::shortcut::parse(crate::shortcut::BAR)).unwrap_or_default());
+        use crate::shortcut::{name, parse, BAR, MOVE};
+        for (key, usual) in [(&mut self.general.bar_key, BAR), (&mut self.general.move_key, MOVE)] {
+            if !key.is_empty() {
+                *key = name(parse(key).or_else(|| parse(usual)).unwrap_or_default());
+            }
         }
         self.clocks.list = crate::world_clocks::tidy(std::mem::take(&mut self.clocks.list));
         let mut seen = std::collections::HashSet::new();

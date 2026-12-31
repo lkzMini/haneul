@@ -29,6 +29,8 @@ pub enum Key {
     Search,
     /// The shortcut that shows and hides the bar, see `BAR`.
     Bar,
+    /// The shortcut that moves the window in front, see `MOVE`.
+    Move,
     /// Win+V: what was copied.
     Clips,
     /// Ctrl+Win+V: the volume of each app, and where the sound goes.
@@ -68,6 +70,8 @@ pub static SEARCH: AtomicBool = AtomicBool::new(false);
 pub static NOTES: AtomicBool = AtomicBool::new(false);
 /// The shortcut for `Key::Bar` as `smooth_core::shortcut` numbers it; 0 for none.
 pub static BAR: AtomicU32 = AtomicU32::new(0);
+/// The same for `Key::Move`.
+pub static MOVE: AtomicU32 = AtomicU32::new(0);
 /// Whether anybody wants to know of `Key::Language`: 1 for another language, 2 also for another way to write the same one.
 pub static LANGUAGE: AtomicU8 = AtomicU8::new(0);
 /// Whether anybody wants to know of `Key::Lock`.
@@ -298,6 +302,8 @@ struct On {
     notes: bool,
     /// See `BAR`.
     bar: u32,
+    /// See `MOVE`.
+    to_desktop: u32,
     switching: bool,
     /// This is the key above Tab, and Alt with it is ours. What it types depends on the keyboard.
     above_tab: bool,
@@ -450,15 +456,18 @@ impl Machine {
             }
             _ => {}
         }
-        if on.bar != 0 && vk == (on.bar & 0xFF) as u16 && !on.switching && !self.win {
+        for (code, key) in [(on.bar, Key::Bar), (on.to_desktop, Key::Move)] {
+            if code == 0 || vk != (code & 0xFF) as u16 || on.switching || self.win {
+                continue;
+            }
             let ctrl = self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize];
             // AltGr is Ctrl and Alt together, and types.
             let altgr = self.down[VK_RMENU.0 as usize] && self.down[VK_LCONTROL.0 as usize];
-            let is = |held: bool, bit: u32| held == (on.bar & bit != 0);
+            let is = |held: bool, bit: u32| held == (code & bit != 0);
             if !altgr && is(ctrl, shortcut::CTRL) && is(self.alt, shortcut::ALT) && is(self.shift, shortcut::SHIFT) {
                 // Letting go of Alt alone would open the menu of the window.
                 self.alt_kept |= down && self.alt;
-                return Verdict { swallow: true, mask: false, undo: false, key: (down && !was).then_some(Key::Bar) };
+                return Verdict { swallow: true, mask: false, undo: false, key: (down && !was).then_some(key) };
             }
         }
         // Together with another key they can be the shortcut of a program, and Windows takes them for the volume if nobody does.
@@ -816,6 +825,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     search: SEARCH.load(Relaxed),
                     notes: NOTES.load(Relaxed),
                     bar: BAR.load(Relaxed),
+                    to_desktop: MOVE.load(Relaxed),
                     switching: SWITCHING.load(Relaxed),
                     // By its place on the keyboard.
                     above_tab: k.scanCode == 0x29 && !k.flags.contains(LLKHF_EXTENDED) && SAME_APP.load(Relaxed),
@@ -961,6 +971,7 @@ mod tests {
         search: true,
         notes: true,
         bar: 0,
+        to_desktop: 0,
         switching: false,
         above_tab: false,
         deaf: false,
@@ -1140,6 +1151,16 @@ mod tests {
         // The right keys count like the left ones.
         let v = run(&mut Machine::default(), &on, &[(VK_RCONTROL.0, true), (ALT, true), (B, true)]);
         assert_eq!(v[2].key, Some(Key::Bar));
+    }
+    #[test]
+    fn the_shortcut_that_moves_a_window() {
+        const CTRL: u16 = VK_LCONTROL.0;
+        const M: u16 = 0x4D;
+        let on = On { bar: shortcut::parse(shortcut::BAR).unwrap(), to_desktop: shortcut::parse(shortcut::MOVE).unwrap(), ..ALL };
+        let v = run(&mut Machine::default(), &on, &[(CTRL, true), (ALT, true), (M, true), (M, false)]);
+        assert_eq!((v[2].key, v[2].swallow, v[3].swallow), (Some(Key::Move), true, true));
+        let altgr = run(&mut Machine::default(), &on, &[(CTRL, true), (VK_RMENU.0, true), (M, true)]);
+        assert!(altgr.iter().all(|v| v.key.is_none() && !v.swallow), "AltGr types");
     }
     #[test]
     fn win_n_opens_notifications() {

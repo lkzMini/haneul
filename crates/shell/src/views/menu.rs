@@ -123,6 +123,12 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             }
             v
         }
+        Menu::MoveTo(window) => {
+            let mut v = move_to(st, vec![*window]);
+            // Alone it needs no line above and below.
+            v.retain(Option::is_some);
+            v
+        }
         Menu::One(id, window) => {
             let mut v = items(st, ctx, &Menu::App(id.clone()));
             // Its icon stands for this window alone, so only this one moves.

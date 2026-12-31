@@ -503,6 +503,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "general.search_key",
             "general.windows_start_key",
             "general.bar_key",
+            "general.move_key",
             "general.start_opens",
             "switcher.same_app",
         ],
@@ -1255,8 +1256,10 @@ fn keys(l: &mut List) {
     }
     l.section("Haneul");
     l.field(tr("Show or hide the bar"), tr("Such as Ctrl+Alt+B. Empty for none"), Field::BarKey, "—");
+    l.field(tr("Move the window to another desktop"), tr("Such as Ctrl+Alt+M. Empty for none"), Field::MoveKey, "—");
     l.section(tr("All shortcuts"));
     let bar = cfg.general.bar_key.replace('+', " + ");
+    let to_desktop = cfg.general.move_key.replace('+', " + ");
     for (k, t) in [
         ("Win", if cfg.general.start_opens == StartOpens::Launcher && !cfg.search.windows_start { tr("Launcher") } else { tr("Start and search") }),
         ("Ctrl + Win", tr("Opens the Start menu of Windows")),
@@ -1267,6 +1270,7 @@ fn keys(l: &mut List) {
         ("Win + N", tr("Notifications")),
         ("Win + B", tr("Apps in the background")),
         (bar.as_str(), tr("Show or hide the bar")),
+        (to_desktop.as_str(), tr("Move the window to another desktop")),
         ("Win + V", tr("What you copied")),
         ("Win + Ctrl + V", tr("Sound")),
         ("Alt + Tab", tr("Switch windows")),

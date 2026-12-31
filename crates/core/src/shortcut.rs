@@ -7,6 +7,8 @@ pub const SHIFT: u32 = 1 << 10;
 
 /// What shows and hides the bar until somebody chooses something else.
 pub const BAR: &str = "Ctrl+Alt+B";
+/// The one that moves the window in front to another virtual desktop.
+pub const MOVE: &str = "Ctrl+Alt+M";
 
 const F1: u32 = 0x70;
 

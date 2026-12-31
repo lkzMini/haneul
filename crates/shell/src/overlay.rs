@@ -108,6 +108,8 @@ pub fn place_of(st: &State, sh: &Shared, ctx: Ctx, p: &Panel, apps: Option<Rect>
         w if centred(st, w) => views::start::middle(st, ctx, s),
         What::StartFolder(_) => p.from.center(s.0, s.1),
         What::Note => p.from,
+        // Asked for with the keyboard, so there is no place it belongs to.
+        What::Menu(Menu::MoveTo(_)) => layout::middle(ctx, s),
         What::Menu(_) => layout::at(st, ctx, p.from.x, p.from.y, s),
         // Magnified apps reach above the bar.
         What::Tip(_) => layout::above(st, ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),

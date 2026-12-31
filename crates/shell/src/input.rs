@@ -1809,6 +1809,7 @@ impl App {
             }
             Key::Search => toggle(self, self.st.start(), false),
             Key::Bar => self.set(|c| c.bar.hidden ^= true),
+            Key::Move => self.move_front_window(),
             Key::Clips => toggle(self, What::Clips, false),
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
             Key::Quick => toggle(self, What::Quick(Quick::Main), false),

@@ -2308,7 +2308,9 @@ impl App {
         keys::LOCKS.store(on && locks, Relaxed);
         let bar = shortcut::parse(&g.bar_key).filter(|_| on).unwrap_or(0);
         keys::BAR.store(bar, Relaxed);
-        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || locks || bar != 0) {
+        let to_desktop = shortcut::parse(&g.move_key).filter(|_| on).unwrap_or(0);
+        keys::MOVE.store(to_desktop, Relaxed);
+        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || locks || bar != 0 || to_desktop != 0) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -2897,7 +2899,14 @@ impl App {
     pub fn prepare_settings(&mut self) {
         self.st.drafts.remove(&Field::Find);
         let c = &self.st.cfg;
-        for (f, t) in [(Field::Name, &c.general.name), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github), (Field::BarKey, &c.general.bar_key)] {
+        for (f, t) in [
+            (Field::Name, &c.general.name),
+            (Field::Words, &c.pill.words),
+            (Field::Engine, &c.search.own),
+            (Field::Github, &c.feeds.github),
+            (Field::BarKey, &c.general.bar_key),
+            (Field::MoveKey, &c.general.move_key),
+        ] {
             self.st.drafts.insert(f, TextBox::new(t));
         }
         self.prepare_clocks();
@@ -3008,6 +3017,9 @@ impl App {
             self.st.desks = os::desks::read();
             self.st.in_tray = self.windows_behind(id).is_empty() && self.icon_behind(id).is_some();
         }
+        if matches!(what, What::Menu(Menu::MoveTo(_))) {
+            self.st.desks = os::desks::read();
+        }
         if what == What::Menu(Menu::Fonts) {
             self.st.fonts = self.gfx.shared.families();
         }
@@ -3035,6 +3047,17 @@ impl App {
                 }
             }
         }
+    }
+    /// "Move to" for the window in front, in the middle of its screen. Once more puts it away.
+    pub fn move_front_window(&mut self) {
+        if matches!(self.shown.menu.as_ref().map(|m| &m.what), Some(What::Menu(Menu::MoveTo(_)))) {
+            return self.leave_menu();
+        }
+        // A dialog stands for the window it belongs to. The desktop and the taskbar are not on the list.
+        let front = wins::root_owner(wins::foreground());
+        let Some(monitor) = self.st.wins.iter().find(|w| w.hwnd == front).map(|w| w.monitor) else { return };
+        let monitor = if self.screen(monitor).is_some() { monitor } else { self.here() };
+        self.open_menu(What::Menu(Menu::MoveTo(front)), monitor, 0.0, 0.0);
     }
     /// Whether this is already open, in any of its variants.
     pub fn is_open(&self, w: &What, monitor: isize) -> bool {
@@ -3527,7 +3550,7 @@ impl App {
         } else if was.pill.changes != now.pill.changes {
             self.take_keys();
         }
-        if was.general.bar_key != now.general.bar_key {
+        if (&was.general.bar_key, &was.general.move_key) != (&now.general.bar_key, &now.general.move_key) {
             self.take_keys();
         }
         if was.bar.hidden != now.bar.hidden {

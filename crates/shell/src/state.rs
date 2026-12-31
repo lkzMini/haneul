@@ -76,6 +76,8 @@ pub enum Quick {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Menu {
     App(String),
+    /// Where that window can be moved to.
+    MoveTo(isize),
     /// An app with an icon for each window, and this one.
     One(String, isize),
     StartApp(String),
@@ -175,6 +177,7 @@ pub enum Field {
     Github,
     /// The shortcut of the bar.
     BarKey,
+    MoveKey,
     Calendar,
     /// A file or address with limits.
     Limits,

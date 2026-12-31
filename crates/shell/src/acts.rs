@@ -293,8 +293,15 @@ impl App {
             Act::Desktop(n) => self.next_desk(n as isize - self.st.desks.shown as isize),
             Act::NewDesktop => self.at_desks(desks::add),
             Act::MoveToDesktop(windows, to) => {
-                // Without giving the keyboard back: to the window that leaves it would take the screen along.
+                // Without giving the keyboard back: to the window that leaves it would take the screen along. Another one
+                // that stays gets it instead, so that typing goes on somewhere.
+                let had_keyboard = windows.contains(&self.before) || windows.contains(&self.st.active);
                 self.close(false);
+                if had_keyboard && !self.run.hands_off {
+                    if let Some(next) = self.st.wins.iter().find(|w| !w.minimized && !windows.contains(&w.hwnd) && !wins::elsewhere(w.hwnd)) {
+                        wins::activate(next.hwnd);
+                    }
+                }
                 if !self.run.hands_off {
                     let failed = self.link.post(crate::jobs::Msg::MoveFailed);
                     util::thread("move window", move || {
@@ -1095,7 +1102,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Words | Field::Engine | Field::Github | Field::BarKey | Field::Clock(_) => self.set_field(None),
+            Field::Name | Field::Words | Field::Engine | Field::Github | Field::BarKey | Field::MoveKey | Field::Clock(_) => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -1115,14 +1122,17 @@ impl App {
                 }
             }),
             Field::Words => self.set(|c| c.pill.words = t),
-            Field::BarKey => {
+            Field::BarKey | Field::MoveKey => {
+                let set: fn(&mut smooth_core::config::Config, String) = if f == Field::BarKey { |c, k| c.general.bar_key = k } else { |c, k| c.general.move_key = k };
                 match shortcut::parse(&t) {
-                    Some(code) => self.set(|c| c.general.bar_key = shortcut::name(code)),
-                    None if t.is_empty() => self.set(|c| c.general.bar_key.clear()),
+                    Some(code) => self.set(|c| set(c, shortcut::name(code))),
+                    None if t.is_empty() => self.set(|c| set(c, String::new())),
                     None => self.say(tr("Use Ctrl or Alt with a letter, a digit or F1–F12"), &t),
                 }
                 // Written the one way, or what it was before.
-                self.st.drafts.insert(f, TextBox::new(&self.st.cfg.general.bar_key));
+                let g = &self.st.cfg.general;
+                let now = if f == Field::BarKey { &g.bar_key } else { &g.move_key };
+                self.st.drafts.insert(f, TextBox::new(now));
             }
             Field::Engine => {
                 let own = if t.is_empty() || t.contains("://") { t } else { format!("https://{t}") };

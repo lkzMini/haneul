@@ -989,3 +989,5 @@ Apps and clock on the main screen, the computer on top of the right one, a panel
 Use = Usar
 Move to = Mover a
 Move all windows to = Mover todas las ventanas a
+Move the window to another desktop = Mover la ventana a otro escritorio
+Such as Ctrl+Alt+M. Empty for none = Por ejemplo, Ctrl+Alt+M. Vacío para ninguno
