@@ -55,5 +55,5 @@ Changes from 29 to 31 December 2026.
 
 ### Removed
 
-- The music island and its card: the pill already shows what plays, and does it better. Settings that have it are read without it.
+- The music island and its card, as a matter of preference: the pill shows what plays. Settings that have it are read without it.
 - The updater: the request to GitHub, the download, the settings for it and the news about a version.
