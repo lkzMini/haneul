@@ -292,6 +292,18 @@ impl App {
             Act::Desktop(n) if n == self.st.desks.shown => self.at_desks(desks::task_view),
             Act::Desktop(n) => self.next_desk(n as isize - self.st.desks.shown as isize),
             Act::NewDesktop => self.at_desks(desks::add),
+            Act::MoveToDesktop(windows, to) => {
+                // Without giving the keyboard back: to the window that leaves it would take the screen along.
+                self.close(false);
+                if !self.run.hands_off {
+                    let failed = self.link.post(crate::jobs::Msg::MoveFailed);
+                    util::thread("move window", move || {
+                        if !desks::move_windows(&windows, to.as_deref()) {
+                            failed(());
+                        }
+                    });
+                }
+            }
             Act::CloseDesktop => self.at_desks(desks::close),
             Act::TaskView => self.at_desks(desks::task_view),
             Act::EmptyRecycleBin => {

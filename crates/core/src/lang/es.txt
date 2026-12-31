@@ -987,3 +987,5 @@ Choose and arrange them on the Islands page = Se eligen y ordenan en la página 
 Suggested layout = Distribución sugerida
 Apps and clock on the main screen, the computer on top of the right one, a panel on the left one = Apps y reloj en la pantalla principal, el equipo arriba en la derecha, un panel en la izquierda
 Use = Usar
+Move to = Mover a
+Move all windows to = Mover todas las ventanas a

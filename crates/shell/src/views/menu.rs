@@ -44,6 +44,23 @@ pub fn ending(st: &State, p: &Process) -> String {
 pub fn program(p: &Process) -> Option<Act> {
     p.exe.contains('\\').then(|| Act::Open(What::Menu(Menu::Program(p.clone()))))
 }
+/// The desktops these windows can go to, the one that is shown with its mark, and a new one. All of it in the menu itself,
+/// so that one click does it.
+fn move_to(st: &State, windows: Vec<isize>) -> Vec<Option<Item>> {
+    let item = |glyph, label: String, act| Some(Item { glyph, label, act, bad: false });
+    let title = if windows.len() > 1 { tr("Move all windows to") } else { tr("Move to") };
+    let mut v = vec![None, item(QUESTION, title.to_string(), Act::None)];
+    v.extend(st.desks.all.iter().enumerate().map(|(n, desk)| {
+        let name = crate::views::bar::desk_name(st, n);
+        match n == st.desks.shown {
+            true => item(g::CHECK, name, Act::None),
+            false => item(g::RIGHT, name, Act::MoveToDesktop(windows.clone(), Some(desk.id.clone()))),
+        }
+    }));
+    v.push(item(g::ADD, tr("New desktop").to_string(), Act::MoveToDesktop(windows, None)));
+    v.push(None);
+    v
+}
 fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
     let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
@@ -56,7 +73,8 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             let game = id.starts_with("steam:");
             let mut v = vec![];
             // Above the rest, as on the taskbar of Windows. The other lines need about 400 pixels.
-            let most = (((ctx.h - 480.0) / ROW) as usize).clamp(3, 12);
+            let desks = if open { st.desks.all.len() + 2 } else { 0 };
+            let most = (((ctx.h - 480.0) / ROW) as usize).saturating_sub(desks).clamp(3, 12);
             for group in jumps::fit(&st.jumps, most, &["New window", tr("New window")]) {
                 let glyph = if group.title.is_empty() { g::RIGHT } else { g::CLOCK };
                 if !group.title.is_empty() {
@@ -70,6 +88,9 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 v.push(i(g::ADD, tr("New window"), Act::NewWindow(id.clone())));
             } else if !open {
                 v.push(i(g::WINDOW, tr("Open"), Act::Launch(id.clone())));
+            }
+            if open {
+                v.extend(move_to(st, st.windows_on(id, ctx.monitor).iter().map(|w| w.hwnd).collect()));
             }
             if st.in_tray {
                 let (k, on) = (id.clone(), st.cfg.bar.by_tray.contains(id));
@@ -104,6 +125,12 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
         }
         Menu::One(id, window) => {
             let mut v = items(st, ctx, &Menu::App(id.clone()));
+            // Its icon stands for this window alone, so only this one moves.
+            for item in v.iter_mut().flatten() {
+                if let Act::MoveToDesktop(windows, _) = &mut item.act {
+                    *windows = vec![*window];
+                }
+            }
             if st.windows_on(id, ctx.monitor).len() > 1 {
                 v.push(i(g::CLOSE, tr("Close window"), Act::CloseWindow(*window)));
             }
@@ -494,6 +521,21 @@ fn rows(ui: &mut Ui, mut a: Rect, items: Vec<Option<Item>>, row: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn windows_go_to_any_other_desktop_or_a_new_one() {
+        let mut st = crate::ui::tests::state();
+        st.desks.all = ["a", "b"].map(|id| smooth_platform::desks::Desk { id: id.into(), name: String::new() }).into();
+        st.desks.shown = 1;
+        let to: Vec<_> = move_to(&st, vec![7])
+            .into_iter()
+            .flatten()
+            .filter_map(|i| match i.act {
+                Act::MoveToDesktop(w, to) => Some((w, to)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(to, [(vec![7], Some("a".to_string())), (vec![7], None)], "not to where they are");
+    }
     #[test]
     fn the_typeface_in_use_comes_first_and_only_once() {
         let mut st = crate::ui::tests::state();

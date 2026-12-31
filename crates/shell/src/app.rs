@@ -1704,6 +1704,7 @@ impl App {
                 self.st.desks = d;
                 self.dirty |= topic::APPS;
             }
+            Msg::MoveFailed(()) => self.say(tr("Virtual desktops"), tr("That did not work")),
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
             Msg::Numbers(n) => {
@@ -3003,6 +3004,8 @@ impl App {
             }
         }
         if let What::Menu(Menu::App(id) | Menu::One(id, _)) = &what {
+            // Nothing may be watching them, and the menu lists them.
+            self.st.desks = os::desks::read();
             self.st.in_tray = self.windows_behind(id).is_empty() && self.icon_behind(id).is_some();
         }
         if what == What::Menu(Menu::Fonts) {

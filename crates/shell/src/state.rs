@@ -296,6 +296,8 @@ pub enum Act {
     MoveOut(u32, String),
     Uninstall(String),
     HideApp(String),
+    /// Move these windows to the desktop with that id, or to a new one.
+    MoveToDesktop(Vec<isize>, Option<String>),
     ChooseIcon(String),
     ResetIcon(String),
     CloseApp(String),

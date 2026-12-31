@@ -25,6 +25,10 @@ Changes from 29 to 31 December 2026.
   choosing a screen at *Settings for*. Settings belong to the screen, not to its number, so they stay through unplugging and
   reordering; a main screen that would be left without the apps anywhere falls back to the shared layout. Ctrl+Alt+B hides and
   shows all of them.
+- *Move to* in the menu of an app's icon: each virtual desktop, and *New desktop*, which makes one and moves the window there
+  with one click. The desktop you are on stays. It asks Explorer through its undocumented interfaces, from outside, with
+  nothing put into any process; only on Windows 11 24H2 with a current update or later, elsewhere it says that it did not
+  work. A title bar does not offer it: many programs draw their own, which has no menu of Windows to add to.
 - Three islands: tasks, timer and music. On an upright bar set to *Wide panel* they, and the clocks, show all they have.
 - A suggested layout, put there once when there are screens beside the main one and none has been set up, and again with
   *Settings → Bar → Suggested layout*: apps, clock and controls on the main screen; processor, memory, graphics card, disks and
